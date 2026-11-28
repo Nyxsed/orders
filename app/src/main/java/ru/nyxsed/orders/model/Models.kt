@@ -1,6 +1,5 @@
 package ru.nyxsed.orders.model
 
-import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.nyxsed.orders.R
@@ -10,15 +9,22 @@ enum class GroupLayout {
     HORIZONTAL
 }
 
+/**
+ * @param maxPerGroup максимум приказов этого типа в одной группе.
+ * @param countsTowardTrooperLimit приказ входит в общий лимит бойцов
+ * (регулярные + нерегулярные: 10 в группе, 15 всего). Импетуозные, Tactical Awareness
+ * и лейтенантские приказы в этот лимит не входят.
+ */
 enum class OrderType(
     val maxPerGroup: Int,
-    val iconResId: Int
+    val iconResId: Int,
+    val countsTowardTrooperLimit: Boolean
 ) {
-    REGULAR(15, R.drawable.ic_order_regular),
-    IRREGULAR(15, R.drawable.ic_order_irregular),
-    IMPETUOUS(15, R.drawable.ic_order_impetous),
-    TACTICAL_AWARENESS(15, R.drawable.ic_order_tactical),
-    LIEUTENANT(2, R.drawable.ic_order_lieutenant)
+    REGULAR(AppState.MAX_TROOPER_ORDERS_PER_GROUP, R.drawable.ic_order_regular, true),
+    IRREGULAR(AppState.MAX_TROOPER_ORDERS_PER_GROUP, R.drawable.ic_order_irregular, true),
+    IMPETUOUS(15, R.drawable.ic_order_impetuous, false),
+    TACTICAL_AWARENESS(15, R.drawable.ic_order_tactical, false),
+    LIEUTENANT(2, R.drawable.ic_order_lieutenant, false)
 }
 
 data class Order(
@@ -50,25 +56,23 @@ data class AppState(
     val isLossOfLt: Boolean = false,
     val victoryPoints: Int = 0,
     val speedballTokens: List<SpeedballToken> = emptyList(),
-    val convertedFromRegularIds: Set<Int> = emptySet()
+    val convertedFromRegularIds: Set<Int> = emptySet(),
+    /** Лейтенантские приказы, снятые при Loss of LT, и группа, в которой они были. */
+    val lostLieutenantGroupId: Int? = null,
+    val lostLieutenantOrders: List<Order> = emptyList()
 ) {
-    fun toBundle(): Bundle {
-        return Bundle().apply {
-            putInt(KEY_LAYOUT, layout.ordinal)
-            putInt(KEY_NEXT_ORDER_ID, nextOrderId)
-            putBoolean(KEY_LOSS_OF_LT, isLossOfLt)
-            putInt(KEY_VICTORY_POINTS, victoryPoints)
-
-            putBooleanArray(KEY_COMMAND_TOKENS, commandTokens.map { it.isSpent }.toBooleanArray())
-            putBooleanArray(KEY_SPEEDBALL_TOKENS, speedballTokens.map { it.isSpent }.toBooleanArray())
-            putIntArray(KEY_CONVERTED_IDS, convertedFromRegularIds.toIntArray())
-
-            groups.forEachIndexed { index, group ->
-                putIntArray("g_${index}_ids", group.orders.map { it.id }.toIntArray())
-                putIntArray("g_${index}_types", group.orders.map { it.type.ordinal }.toIntArray())
-                putBooleanArray("g_${index}_spents", group.orders.map { it.isSpent }.toBooleanArray())
+    fun canAddOrder(groupId: Int, type: OrderType): Boolean {
+        val group = groups.firstOrNull { it.id == groupId } ?: return false
+        if (isLossOfLt && (type == OrderType.REGULAR || type == OrderType.LIEUTENANT)) return false
+        if (group.orders.count { it.type == type } >= type.maxPerGroup) return false
+        if (type.countsTowardTrooperLimit) {
+            val inGroup = group.orders.count { it.type.countsTowardTrooperLimit }
+            val total = groups.sumOf { g -> g.orders.count { it.type.countsTowardTrooperLimit } }
+            if (inGroup >= MAX_TROOPER_ORDERS_PER_GROUP || total >= MAX_TROOPER_ORDERS_TOTAL) {
+                return false
             }
         }
+        return true
     }
 
     fun toJson(): String {
@@ -100,20 +104,14 @@ data class AppState(
         convertedFromRegularIds.forEach { convertedArray.put(it) }
         json.put("convertedFromRegularIds", convertedArray)
 
+        lostLieutenantGroupId?.let { json.put("lostLieutenantGroupId", it) }
+        json.put("lostLieutenantOrders", ordersToJson(lostLieutenantOrders))
+
         val groupsArray = JSONArray()
         groups.forEach { group ->
             val groupObj = JSONObject()
             groupObj.put("id", group.id)
-
-            val ordersArray = JSONArray()
-            group.orders.forEach { order ->
-                val orderObj = JSONObject()
-                orderObj.put("id", order.id)
-                orderObj.put("type", order.type.ordinal)
-                orderObj.put("isSpent", order.isSpent)
-                ordersArray.put(orderObj)
-            }
-            groupObj.put("orders", ordersArray)
+            groupObj.put("orders", ordersToJson(group.orders))
             groupsArray.put(groupObj)
         }
         json.put("groups", groupsArray)
@@ -123,31 +121,47 @@ data class AppState(
 
     companion object {
         const val MAX_COMMAND_TOKENS = 5
-
-        private const val KEY_LAYOUT = "key_layout"
-        private const val KEY_NEXT_ORDER_ID = "key_next_order_id"
-        private const val KEY_COMMAND_TOKENS = "key_command_tokens"
-        private const val KEY_SPEEDBALL_TOKENS = "key_speedball_tokens"
-        private const val KEY_CONVERTED_IDS = "key_converted_ids"
-        private const val KEY_LOSS_OF_LT = "key_loss_of_lt"
-        private const val KEY_VICTORY_POINTS = "key_victory_points"
+        const val MAX_TROOPER_ORDERS_PER_GROUP = 10
+        const val MAX_TROOPER_ORDERS_TOTAL = 15
 
         fun createInitialState(): AppState {
-            // 4 unspent (index 1..4), 1 spent (index 5)
-            val initialTokens = (1..MAX_COMMAND_TOKENS).map { CommandToken(id = it, isSpent = it > 4) }
-            val initialSpeedball = listOf(SpeedballToken(id = 1, isSpent = true))
-            val group1 = OrderGroup(id = 1, orders = emptyList())
-            val group2 = OrderGroup(id = 2, orders = emptyList())
             return AppState(
-                groups = listOf(group1, group2),
-                commandTokens = initialTokens,
-                layout = GroupLayout.VERTICAL,
-                nextOrderId = 1,
-                isLossOfLt = false,
-                victoryPoints = 0,
-                speedballTokens = initialSpeedball,
-                convertedFromRegularIds = emptySet()
+                groups = listOf(OrderGroup(id = 1), OrderGroup(id = 2)),
+                commandTokens = initialCommandTokens(),
+                speedballTokens = initialSpeedballTokens()
             )
+        }
+
+        /** 4 доступных жетона и 1 потраченный. */
+        fun initialCommandTokens(): List<CommandToken> =
+            (1..MAX_COMMAND_TOKENS).map { CommandToken(id = it, isSpent = it > 4) }
+
+        fun initialSpeedballTokens(): List<SpeedballToken> =
+            listOf(SpeedballToken(id = 1, isSpent = true))
+
+        private fun ordersToJson(orders: List<Order>): JSONArray {
+            val ordersArray = JSONArray()
+            orders.forEach { order ->
+                val orderObj = JSONObject()
+                orderObj.put("id", order.id)
+                orderObj.put("type", order.type.ordinal)
+                orderObj.put("isSpent", order.isSpent)
+                ordersArray.put(orderObj)
+            }
+            return ordersArray
+        }
+
+        private fun ordersFromJson(ordersArray: JSONArray?): List<Order> {
+            if (ordersArray == null) return emptyList()
+            return (0 until ordersArray.length()).map { j ->
+                val orderObj = ordersArray.getJSONObject(j)
+                val typeOrdinal = orderObj.optInt("type", 0)
+                Order(
+                    id = orderObj.optInt("id", j + 1),
+                    type = OrderType.entries.getOrElse(typeOrdinal) { OrderType.REGULAR },
+                    isSpent = orderObj.optBoolean("isSpent", false)
+                )
+            }
         }
 
         fun fromJson(jsonStr: String): AppState? {
@@ -166,13 +180,7 @@ data class AppState(
                         id = tokenObj.optInt("id", i + 1),
                         isSpent = tokenObj.optBoolean("isSpent", false)
                     )
-                }.take(MAX_COMMAND_TOKENS).let { list ->
-                    if (list.isEmpty()) {
-                        (1..MAX_COMMAND_TOKENS).map { CommandToken(id = it, isSpent = it > 4) }
-                    } else {
-                        list
-                    }
-                }
+                }.take(MAX_COMMAND_TOKENS).ifEmpty { initialCommandTokens() }
 
                 val speedballArray = json.optJSONArray("speedballTokens") ?: JSONArray()
                 val speedballTokens = (0 until speedballArray.length()).map { i ->
@@ -181,43 +189,28 @@ data class AppState(
                         id = tokenObj.optInt("id", i + 1),
                         isSpent = tokenObj.optBoolean("isSpent", true)
                     )
-                }.ifEmpty {
-                    listOf(SpeedballToken(id = 1, isSpent = true))
-                }
+                }.ifEmpty { initialSpeedballTokens() }
 
                 val convertedArray = json.optJSONArray("convertedFromRegularIds") ?: JSONArray()
                 val convertedFromRegularIds = (0 until convertedArray.length()).map { i ->
                     convertedArray.getInt(i)
                 }.toSet()
 
+                val lostLieutenantGroupId = if (json.has("lostLieutenantGroupId")) {
+                    json.getInt("lostLieutenantGroupId")
+                } else {
+                    null
+                }
+                val lostLieutenantOrders = ordersFromJson(json.optJSONArray("lostLieutenantOrders"))
+
                 val groupsArray = json.optJSONArray("groups") ?: JSONArray()
                 val groups = (0 until groupsArray.length()).map { i ->
                     val groupObj = groupsArray.getJSONObject(i)
-                    val groupId = groupObj.optInt("id", i + 1)
-
-                    val ordersArray = groupObj.optJSONArray("orders") ?: JSONArray()
-                    val orders = (0 until ordersArray.length()).map { j ->
-                        val orderObj = ordersArray.getJSONObject(j)
-                        val typeOrdinal = orderObj.optInt("type", 0)
-                        val type = OrderType.entries.getOrElse(typeOrdinal) { OrderType.REGULAR }
-                        Order(
-                            id = orderObj.optInt("id", j + 1),
-                            type = type,
-                            isSpent = orderObj.optBoolean("isSpent", false)
-                        )
-                    }
-
                     OrderGroup(
-                        id = groupId,
-                        orders = orders
+                        id = groupObj.optInt("id", i + 1),
+                        orders = ordersFromJson(groupObj.optJSONArray("orders"))
                     )
-                }.let { list ->
-                    if (list.isEmpty()) {
-                        listOf(OrderGroup(id = 1), OrderGroup(id = 2))
-                    } else {
-                        list
-                    }
-                }
+                }.ifEmpty { listOf(OrderGroup(id = 1), OrderGroup(id = 2)) }
 
                 return AppState(
                     groups = groups,
@@ -227,73 +220,13 @@ data class AppState(
                     isLossOfLt = isLossOfLt,
                     victoryPoints = victoryPoints,
                     speedballTokens = speedballTokens,
-                    convertedFromRegularIds = convertedFromRegularIds
+                    convertedFromRegularIds = convertedFromRegularIds,
+                    lostLieutenantGroupId = lostLieutenantGroupId,
+                    lostLieutenantOrders = lostLieutenantOrders
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 return null
             }
-        }
-
-        fun fromBundle(bundle: Bundle): AppState {
-            val layoutOrdinal = bundle.getInt(KEY_LAYOUT, GroupLayout.VERTICAL.ordinal)
-            val layout = GroupLayout.entries.getOrElse(layoutOrdinal) { GroupLayout.VERTICAL }
-            val nextOrderId = bundle.getInt(KEY_NEXT_ORDER_ID, 1)
-            val isLossOfLt = bundle.getBoolean(KEY_LOSS_OF_LT, false)
-            val victoryPoints = bundle.getInt(KEY_VICTORY_POINTS, 0)
-
-            val tokenSpents = (bundle.getBooleanArray(KEY_COMMAND_TOKENS) ?: booleanArrayOf())
-                .take(MAX_COMMAND_TOKENS)
-            val commandTokens = (1..MAX_COMMAND_TOKENS).map { index ->
-                CommandToken(
-                    id = index,
-                    isSpent = tokenSpents.getOrElse(index - 1) { index > 4 }
-                )
-            }
-
-            val speedballSpents = bundle.getBooleanArray(KEY_SPEEDBALL_TOKENS) ?: booleanArrayOf()
-            val speedballTokens = if (speedballSpents.isEmpty()) {
-                listOf(SpeedballToken(id = 1, isSpent = true))
-            } else {
-                speedballSpents.mapIndexed { index, isSpent ->
-                    SpeedballToken(id = index + 1, isSpent = isSpent)
-                }
-            }
-
-            val convertedIdsArray = bundle.getIntArray(KEY_CONVERTED_IDS) ?: intArrayOf()
-            val convertedFromRegularIds = convertedIdsArray.toSet()
-
-            val groups = (0..1).map { index ->
-                val ids = bundle.getIntArray("g_${index}_ids") ?: intArrayOf()
-                val types = bundle.getIntArray("g_${index}_types") ?: intArrayOf()
-                val spents = bundle.getBooleanArray("g_${index}_spents") ?: booleanArrayOf()
-
-                val orders = ids.indices.map { i ->
-                    val typeOrdinal = types.getOrElse(i) { 0 }
-                    val type = OrderType.entries.getOrElse(typeOrdinal) { OrderType.REGULAR }
-                    val isSpent = spents.getOrElse(i) { false }
-                    Order(
-                        id = ids[i],
-                        type = type,
-                        isSpent = isSpent
-                    )
-                }
-
-                OrderGroup(
-                    id = index + 1,
-                    orders = orders
-                )
-            }
-
-            return AppState(
-                groups = groups,
-                commandTokens = commandTokens,
-                layout = layout,
-                nextOrderId = nextOrderId,
-                isLossOfLt = isLossOfLt,
-                victoryPoints = victoryPoints,
-                speedballTokens = speedballTokens,
-                convertedFromRegularIds = convertedFromRegularIds
-            )
         }
     }
 }

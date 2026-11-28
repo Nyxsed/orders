@@ -15,11 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ru.nyxsed.orders.model.AppState
-import ru.nyxsed.orders.model.CommandToken
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.model.OrderType
-import ru.nyxsed.orders.model.SpeedballToken
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "orders_state_prefs")
 
@@ -32,6 +30,14 @@ class MainViewModel(
 
     private val _uiState: MutableStateFlow<AppState> = MutableStateFlow(AppState.createInitialState())
     val uiState: StateFlow<AppState> = _uiState.asStateFlow()
+
+    // Пока сохранённое состояние не загружено, действия пользователя игнорируются,
+    // иначе загрузка перезапишет их.
+    private val _isLoaded = MutableStateFlow(false)
+    val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
+    // Состояние до последнего полного сброса — для кнопки «Отменить».
+    private var stateBeforeFullReset: AppState? = null
 
     init {
         viewModelScope.launch {
@@ -46,11 +52,14 @@ class MainViewModel(
                 }
             } catch (_: Exception) {
                 // Fallback to initial state
+            } finally {
+                _isLoaded.value = true
             }
         }
     }
 
     private fun updateState(newState: AppState) {
+        if (!_isLoaded.value) return
         val sanitizedState = if (newState.commandTokens.size > AppState.MAX_COMMAND_TOKENS) {
             newState.copy(commandTokens = newState.commandTokens.take(AppState.MAX_COMMAND_TOKENS))
         } else {
@@ -120,18 +129,11 @@ class MainViewModel(
             return
         }
 
+        if (!currentState.canAddOrder(groupId, type)) return
+
+        val newOrder = Order(id = currentNextId++, type = type, isSpent = false)
         val updatedGroups = currentState.groups.map { group ->
-            if (group.id == groupId) {
-                val count = group.orders.count { it.type == type }
-                if (count >= type.maxPerGroup) {
-                    group
-                } else {
-                    val newOrder = Order(id = currentNextId++, type = type, isSpent = false)
-                    group.copy(orders = group.orders + newOrder)
-                }
-            } else {
-                group
-            }
+            if (group.id == groupId) group.copy(orders = group.orders + newOrder) else group
         }
 
         updateState(
@@ -155,6 +157,9 @@ class MainViewModel(
             val regularIds = currentState.groups
                 .flatMap { g -> g.orders.filter { it.type == OrderType.REGULAR }.map { it.id } }
                 .toSet()
+            val lieutenantGroup = currentState.groups.firstOrNull { g ->
+                g.orders.any { it.type == OrderType.LIEUTENANT }
+            }
             val updatedGroups = currentState.groups.map { group ->
                 val newOrders = group.orders
                     .filter { it.type != OrderType.LIEUTENANT }
@@ -171,26 +176,40 @@ class MainViewModel(
                 currentState.copy(
                     groups = updatedGroups,
                     isLossOfLt = true,
-                    convertedFromRegularIds = currentState.convertedFromRegularIds + regularIds
+                    convertedFromRegularIds = currentState.convertedFromRegularIds + regularIds,
+                    lostLieutenantGroupId = lieutenantGroup?.id,
+                    lostLieutenantOrders = lieutenantGroup?.orders
+                        ?.filter { it.type == OrderType.LIEUTENANT }
+                        .orEmpty()
                 )
             )
         } else {
             val idsToRestore = currentState.convertedFromRegularIds
             val updatedGroups = currentState.groups.map { group ->
-                val newOrders = group.orders.map { order ->
+                val restoredOrders = group.orders.map { order ->
                     if (order.id in idsToRestore && order.type == OrderType.IRREGULAR) {
                         order.copy(type = OrderType.REGULAR)
                     } else {
                         order
                     }
                 }
-                group.copy(orders = newOrders)
+                val restoredLieutenants = if (
+                    group.id == currentState.lostLieutenantGroupId &&
+                    restoredOrders.none { it.type == OrderType.LIEUTENANT }
+                ) {
+                    currentState.lostLieutenantOrders
+                } else {
+                    emptyList()
+                }
+                group.copy(orders = restoredOrders + restoredLieutenants)
             }
             updateState(
                 currentState.copy(
                     groups = updatedGroups,
                     isLossOfLt = false,
-                    convertedFromRegularIds = emptySet()
+                    convertedFromRegularIds = emptySet(),
+                    lostLieutenantGroupId = null,
+                    lostLieutenantOrders = emptyList()
                 )
             )
         }
@@ -202,74 +221,6 @@ class MainViewModel(
         updateState(currentState.copy(victoryPoints = newPoints))
     }
 
-    fun convertIrregularToRegular(groupId: Int): Boolean {
-        val currentState = _uiState.value
-        if (currentState.isLossOfLt) return false
-
-        // Spend the last available command token
-        val lastUnspentIndex = currentState.commandTokens.indexOfLast { !it.isSpent }
-        if (lastUnspentIndex == -1) return false
-
-        val targetGroup = currentState.groups.firstOrNull { it.id == groupId } ?: return false
-        val irregularIndex = targetGroup.orders.indexOfFirst { it.type == OrderType.IRREGULAR }
-        if (irregularIndex == -1) return false
-
-        val updatedOrders = targetGroup.orders.toMutableList()
-        val oldOrder = updatedOrders[irregularIndex]
-        updatedOrders[irregularIndex] = oldOrder.copy(type = OrderType.REGULAR)
-
-        val updatedGroups = currentState.groups.map { group ->
-            if (group.id == groupId) group.copy(orders = updatedOrders) else group
-        }
-        val updatedTokens = currentState.commandTokens.mapIndexed { index, token ->
-            if (index == lastUnspentIndex) token.copy(isSpent = true) else token
-        }
-
-        updateState(currentState.copy(groups = updatedGroups, commandTokens = updatedTokens))
-        return true
-    }
-
-    fun cancelLossOfLtWithToken(): Boolean {
-        val currentState = _uiState.value
-
-        // Spend the last available command token
-        val lastUnspentIndex = currentState.commandTokens.indexOfLast { !it.isSpent }
-        if (lastUnspentIndex == -1) return false
-
-        val updatedTokens = currentState.commandTokens.mapIndexed { index, token ->
-            if (index == lastUnspentIndex) token.copy(isSpent = true) else token
-        }
-
-        // Apply turning Loss of LT off
-        _uiState.value = currentState.copy(commandTokens = updatedTokens)
-        setLossOfLtState(false)
-        return true
-    }
-
-    fun moveOrderBetweenGroups(orderId: Int, fromGroupId: Int, toGroupId: Int): Boolean {
-        val currentState = _uiState.value
-
-        // Spend the last available command token
-        val lastUnspentIndex = currentState.commandTokens.indexOfLast { !it.isSpent }
-        if (lastUnspentIndex == -1) return false
-
-        val sourceGroup = currentState.groups.firstOrNull { it.id == fromGroupId } ?: return false
-        val orderToMove = sourceGroup.orders.firstOrNull { it.id == orderId } ?: return false
-
-        val updatedGroups = currentState.groups.map { group ->
-            when (group.id) {
-                fromGroupId -> group.copy(orders = group.orders.filter { it.id != orderId })
-                toGroupId -> group.copy(orders = group.orders + orderToMove)
-                else -> group
-            }
-        }
-        val updatedTokens = currentState.commandTokens.mapIndexed { index, token ->
-            if (index == lastUnspentIndex) token.copy(isSpent = true) else token
-        }
-        updateState(currentState.copy(groups = updatedGroups, commandTokens = updatedTokens))
-        return true
-    }
-
     fun toggleSpeedballToken(tokenId: Int) {
         val currentState = _uiState.value
         val updatedSpeedballs = currentState.speedballTokens.map { token ->
@@ -278,9 +229,7 @@ class MainViewModel(
             } else {
                 token
             }
-        }.ifEmpty {
-            listOf(SpeedballToken(id = 1, isSpent = true))
-        }
+        }.ifEmpty { AppState.initialSpeedballTokens() }
         updateState(currentState.copy(speedballTokens = updatedSpeedballs))
     }
 
@@ -350,27 +299,35 @@ class MainViewModel(
 
     fun fullReset() {
         val currentState = _uiState.value
-        // 4 unspent (index 1..4), 1 spent (index 5)
-        val resetTokens = (1..AppState.MAX_COMMAND_TOKENS).map { index ->
-            CommandToken(
-                id = index,
-                isSpent = index > 4
-            )
-        }
+        if (!_isLoaded.value) return
+        stateBeforeFullReset = currentState
         val resetGroups = currentState.groups.map { group ->
             group.copy(orders = emptyList())
         }
         updateState(
             currentState.copy(
                 groups = resetGroups,
-                commandTokens = resetTokens,
+                commandTokens = AppState.initialCommandTokens(),
                 nextOrderId = 1,
                 isLossOfLt = false,
                 victoryPoints = 0,
-                speedballTokens = listOf(SpeedballToken(id = 1, isSpent = true)),
-                convertedFromRegularIds = emptySet()
+                speedballTokens = AppState.initialSpeedballTokens(),
+                convertedFromRegularIds = emptySet(),
+                lostLieutenantGroupId = null,
+                lostLieutenantOrders = emptyList()
             )
         )
+    }
+
+    fun undoFullReset() {
+        val previousState = stateBeforeFullReset ?: return
+        stateBeforeFullReset = null
+        // Раскладку оставляем текущей — она не часть партии.
+        updateState(previousState.copy(layout = _uiState.value.layout))
+    }
+
+    fun clearFullResetUndo() {
+        stateBeforeFullReset = null
     }
 
     fun setLayout(layout: GroupLayout) {

@@ -30,7 +30,7 @@ import ru.nyxsed.orders.ui.theme.OrderColors
 @Composable
 fun CompactCountersRow(
     orders: List<Order>,
-    isLossOfLt: Boolean = false,
+    canAddOrder: (OrderType) -> Boolean,
     onAddOrder: (OrderType) -> Unit,
     onRemoveOrder: (OrderType) -> Unit,
     modifier: Modifier = Modifier
@@ -50,8 +50,7 @@ fun CompactCountersRow(
         ) {
             OrderType.entries.forEach { type ->
                 val count = orders.count { it.type == type }
-                val isBlockedByLossOfLt = isLossOfLt && (type == OrderType.REGULAR || type == OrderType.LIEUTENANT)
-                val canAdd = count < type.maxPerGroup && !isBlockedByLossOfLt
+                val canAdd = canAddOrder(type)
                 val canRemove = count > 0
 
                 CompactCounterItem(

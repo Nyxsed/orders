@@ -154,4 +154,6 @@
     <string name="help_meta_ph3_regen_title">+3 PH + Regeneration</string>
     <string name="help_meta_ph3_regen_desc">+3 к PH и навык Regeneration</string>
     <string name="help_meta_note">Работает одинаково для всех типов бойцов и не заменяет существующие навыки</string>
+    <string name="full_reset_done">Партия сброшена</string>
+    <string name="undo">ОТМЕНИТЬ</string>
 </resources>

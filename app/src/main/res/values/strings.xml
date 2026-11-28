@@ -153,4 +153,6 @@
     <string name="help_meta_ph3_regen_title">+3 PH + Regeneration</string>
     <string name="help_meta_ph3_regen_desc">+3 PH and the Regeneration skill</string>
     <string name="help_meta_note">Works the same for all trooper types and does not replace existing skills</string>
+    <string name="full_reset_done">Game reset</string>
+    <string name="undo">UNDO</string>
 </resources>

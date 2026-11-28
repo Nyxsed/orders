@@ -16,57 +16,68 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.ui.theme.OrderColors
 
+/**
+ * Полоса приказа. Готовый приказ — полоса цвета типа, кружок слева.
+ * Потраченный — серая полоса, кружок уезжает вправо и тускнеет.
+ */
 @Composable
 fun OrderItem(
     order: Order,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp
 ) {
+    val typeColor = OrderColors.getThumbColor(order.type)
+    val spentTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val spentThumb = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+
     val trackColor by animateColorAsState(
-        targetValue = if (order.isSpent) OrderColors.TrackSpentBackground else OrderColors.TrackReadyBackground,
+        targetValue = if (order.isSpent) spentTrack else typeColor.copy(alpha = 0.35f),
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "track_color"
     )
-
+    val thumbColor by animateColorAsState(
+        targetValue = if (order.isSpent) spentThumb else typeColor,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "thumb_color"
+    )
     val progress by animateFloatAsState(
         targetValue = if (order.isSpent) 1f else 0f,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "thumb_position"
     )
 
-    val thumbColor = OrderColors.getThumbColor(order.type)
+    val inset = if (height < 40.dp) 3.dp else 4.dp
+    val thumbSize = height - inset * 2
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
             .background(trackColor)
             .clickable { onToggle() }
-            .padding(4.dp)
+            .padding(inset)
     ) {
-        val totalWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val thumbSizePx = with(LocalDensity.current) { 40.dp.toPx() }
-        val maxOffsetPx = totalWidthPx - thumbSizePx
-        val currentOffsetPx = maxOffsetPx * progress
-        val currentOffsetDp = with(LocalDensity.current) { currentOffsetPx.toDp() }
+        val maxOffset = (maxWidth - thumbSize).coerceAtLeast(0.dp)
 
         Box(
             modifier = Modifier
-                .offset(x = currentOffsetDp)
-                .size(40.dp)
+                .offset(x = maxOffset * progress)
+                .size(thumbSize)
                 .clip(CircleShape)
                 .background(thumbColor),
             contentAlignment = Alignment.Center
@@ -75,7 +86,7 @@ fun OrderItem(
                 painter = painterResource(id = order.type.iconResId),
                 contentDescription = order.type.name,
                 tint = Color.White,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(thumbSize * 0.6f)
             )
         }
     }

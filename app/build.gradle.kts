@@ -17,6 +17,17 @@ android {
 
     buildTypes {
         release {
+            // R8: вырезает неиспользуемый код Compose/Material3 и сжимает классы.
+            isMinifyEnabled = true
+            // Удаляет ресурсы, на которые никто не ссылается.
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+    packaging {
+        resources {
+            // Отладочные метаданные корутин и Kotlin, в рантайме не нужны.
+            excludes += listOf("DebugProbesKt.bin", "kotlin/**", "META-INF/*.version")
         }
     }
     compileOptions {

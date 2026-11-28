@@ -2,7 +2,7 @@
     <string name="app_name">Orders</string>
 
     <!-- Верхняя панель -->
-    <string name="reset_orders">СБРОС ПРИКАЗОВ</string>
+    <string name="reset_orders">СБРОС</string>
     <string name="reset_orders_description">Сбросить приказы</string>
     <string name="layout_vertical_description">Вертикальный режим</string>
     <string name="layout_horizontal_description">Горизонтальный режим</string>
@@ -156,4 +156,5 @@
     <string name="help_meta_note">Работает одинаково для всех типов бойцов и не заменяет существующие навыки</string>
     <string name="full_reset_done">Партия сброшена</string>
     <string name="undo">ОТМЕНИТЬ</string>
+    <string name="group_empty_hint">Добавьте приказы кнопками +</string>
 </resources>

@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,6 +83,7 @@ fun TopHeaderBar(
     val coroutineScope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
     val scale = remember { Animatable(1f) }
+    val helpDescription = stringResource(R.string.help)
 
     Surface(
         modifier = modifier
@@ -95,19 +95,21 @@ fun TopHeaderBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top Controls Row
+            // Строка 1: сброс, очки, Loss of LT, справка, раскладка
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Animated Reset Button supporting Tap & Long Press
+                // Сброс: тап — новый ход, долгое нажатие — новая партия
                 Surface(
                     modifier = Modifier
+                        .weight(1f)
+                        .height(HeaderRowHeight)
                         .graphicsLayer {
                             scaleX = scale.value
                             scaleY = scale.value
@@ -149,7 +151,8 @@ fun TopHeaderBar(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -157,62 +160,21 @@ fun TopHeaderBar(
                             contentDescription = stringResource(R.string.reset_orders_description),
                             tint = MaterialTheme.colorScheme.onError,
                             modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer {
-                                    rotationZ = rotation.value
-                                }
+                                .size(14.dp)
+                                .graphicsLayer { rotationZ = rotation.value }
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = stringResource(R.string.reset_orders),
                             color = MaterialTheme.colorScheme.onError,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 11.sp,
+                            maxLines = 1
                         )
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { onSelectLayout(GroupLayout.VERTICAL) }
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_layout_vertical),
-                            contentDescription = stringResource(R.string.layout_vertical_description),
-                            tint = if (currentLayout == GroupLayout.VERTICAL) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            }
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { onSelectLayout(GroupLayout.HORIZONTAL) }
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_layout_horizontal),
-                            contentDescription = stringResource(R.string.layout_horizontal_description),
-                            tint = if (currentLayout == GroupLayout.HORIZONTAL) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Status & VP Counter Bar (three equally sized blocks)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Victory Points Counter
+                // Победные очки
                 HeaderBlock(
                     modifier = Modifier.weight(1f),
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -250,7 +212,7 @@ fun TopHeaderBar(
                     }
                 }
 
-                // Loss of LT Checkbox Chip
+                // Loss of LT
                 HeaderBlock(
                     modifier = Modifier.weight(1f),
                     containerColor = if (isLossOfLt) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
@@ -282,95 +244,110 @@ fun TopHeaderBar(
                     }
                 }
 
-                // Help Button
+                // Справка
                 HeaderBlock(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(HeaderRowHeight),
                     containerColor = OrderColors.CommandTokenThumb,
-                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                    borderColor = Color.Transparent,
                     onClick = onOpenHelp
                 ) {
                     Text(
-                        text = stringResource(R.string.help),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        text = "?",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
                         color = Color.White,
-                        maxLines = 1
+                        modifier = Modifier.semantics { contentDescription = helpDescription }
+                    )
+                }
+
+                // Раскладка: одна кнопка, показывает режим, на который переключит
+                val nextLayout = if (currentLayout == GroupLayout.VERTICAL) GroupLayout.HORIZONTAL else GroupLayout.VERTICAL
+                HeaderBlock(
+                    modifier = Modifier.width(HeaderRowHeight),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                    onClick = { onSelectLayout(nextLayout) }
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (nextLayout == GroupLayout.HORIZONTAL) R.drawable.ic_layout_horizontal else R.drawable.ic_layout_vertical
+                        ),
+                        contentDescription = stringResource(
+                            if (nextLayout == GroupLayout.HORIZONTAL) R.string.layout_horizontal_description else R.string.layout_vertical_description
+                        ),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Command Tokens & Speedball Tokens Block
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Строка 2: командные жетоны и Speedball
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Standard Command Tokens
-                    commandTokens.forEach { token ->
-                        val tokenColor by animateColorAsState(
-                            targetValue = if (token.isSpent) {
-                                OrderColors.CommandTokenSpent
-                            } else {
-                                OrderColors.CommandTokenThumb
-                            },
-                            animationSpec = tween(durationMillis = 300),
-                            label = "token_color"
-                        )
+                commandTokens.forEach { token ->
+                    val tokenColor by animateColorAsState(
+                        targetValue = if (token.isSpent) {
+                            OrderColors.CommandTokenSpent
+                        } else {
+                            OrderColors.CommandTokenThumb
+                        },
+                        animationSpec = tween(durationMillis = 300),
+                        label = "token_color"
+                    )
 
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tokenColor)
-                                .clickable { onToggleCommandToken(token.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_command_token),
-                                contentDescription = stringResource(
-                                    R.string.command_token_description,
-                                    token.id
-                                ),
-                                tint = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokenColor)
+                            .clickable { onToggleCommandToken(token.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_command_token),
+                            contentDescription = stringResource(
+                                R.string.command_token_description,
+                                token.id
+                            ),
+                            tint = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
+                }
 
-                    // Speedball Chest Tokens (if any)
-                    speedballTokens.forEach { speedball ->
-                        val speedballColor by animateColorAsState(
-                            targetValue = if (speedball.isSpent) {
-                                OrderColors.CommandTokenSpent
-                            } else {
-                                OrderColors.SpeedballThumb
-                            },
-                            animationSpec = tween(durationMillis = 300),
-                            label = "speedball_color"
+                speedballTokens.forEach { speedball ->
+                    val speedballColor by animateColorAsState(
+                        targetValue = if (speedball.isSpent) {
+                            OrderColors.CommandTokenSpent
+                        } else {
+                            OrderColors.SpeedballThumb
+                        },
+                        animationSpec = tween(durationMillis = 300),
+                        label = "speedball_color"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(speedballColor)
+                            .clickable { onToggleSpeedballToken(speedball.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "📦",
+                            fontSize = 18.sp
                         )
-
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(speedballColor)
-                                .clickable { onToggleSpeedballToken(speedball.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "📦",
-                                fontSize = 18.sp
-                            )
-                        }
                     }
                 }
             }
         }
     }
 }
+
+private val HeaderRowHeight = 32.dp
 
 @Composable
 private fun HeaderBlock(
@@ -385,7 +362,7 @@ private fun HeaderBlock(
         shape = shape,
         color = containerColor,
         modifier = modifier
-            .height(30.dp)
+            .height(HeaderRowHeight)
             .then(
                 if (onClick != null) {
                     Modifier

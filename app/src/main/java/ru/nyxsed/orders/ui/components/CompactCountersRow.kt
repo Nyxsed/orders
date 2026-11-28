@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,33 +33,25 @@ fun CompactCountersRow(
     onRemoveOrder: (OrderType) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(10.dp),
-        tonalElevation = 2.dp
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            OrderType.entries.forEach { type ->
-                val count = orders.count { it.type == type }
-                val canAdd = canAddOrder(type)
-                val canRemove = count > 0
+        OrderType.entries.forEach { type ->
+            val count = orders.count { it.type == type }
+            val canAdd = canAddOrder(type)
+            val canRemove = count > 0
 
-                CompactCounterItem(
-                    type = type,
-                    count = count,
-                    canAdd = canAdd,
-                    canRemove = canRemove,
-                    onAdd = { onAddOrder(type) },
-                    onRemove = { onRemoveOrder(type) }
-                )
-            }
+            CompactCounterItem(
+                type = type,
+                count = count,
+                canAdd = canAdd,
+                canRemove = canRemove,
+                onAdd = { onAddOrder(type) },
+                onRemove = { onRemoveOrder(type) }
+            )
         }
     }
 }
@@ -79,7 +69,7 @@ private fun CompactCounterItem(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(1.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // Minus button
         CounterButton(

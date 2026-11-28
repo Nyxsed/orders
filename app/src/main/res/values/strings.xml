@@ -2,7 +2,7 @@
     <string name="app_name">Orders</string>
 
     <!-- Top header -->
-    <string name="reset_orders">RESET ORDERS</string>
+    <string name="reset_orders">RESET</string>
     <string name="reset_orders_description">Reset Orders</string>
     <string name="layout_vertical_description">Vertical Layout</string>
     <string name="layout_horizontal_description">Horizontal Layout</string>
@@ -155,4 +155,5 @@
     <string name="help_meta_note">Works the same for all trooper types and does not replace existing skills</string>
     <string name="full_reset_done">Game reset</string>
     <string name="undo">UNDO</string>
+    <string name="group_empty_hint">Add orders with the + buttons</string>
 </resources>

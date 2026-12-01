@@ -39,6 +39,11 @@ android {
     }
 }
 
+// Имя APK: orders-<версия>-<тип сборки>.apk, например orders-1.0.1-release.apk.
+base {
+    archivesName = "orders-${android.defaultConfig.versionName}"
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

@@ -21,6 +21,8 @@
     <string name="help_tab_booty">💰 Booty</string>
     <string name="help_tab_metachemistry">🧪 Metachemistry</string>
     <string name="help_close">Close</string>
+    <string name="settings_coffee_title">Buy me a coffee!</string>
+    <string name="settings_coffee_description">A thank-you for the app</string>
     <string name="help_d20_format">d20: %1$s</string>
 
     <!-- Command tokens -->

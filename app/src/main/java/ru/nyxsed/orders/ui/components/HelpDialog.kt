@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import ru.nyxsed.orders.R
 
 @Composable
@@ -48,10 +49,15 @@ fun HelpDialog(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Cmd Tokens, 1: Speedball, 2: Booty, 3: Metachemistry
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = 12.dp, vertical = 16.dp)
                 .clip(RoundedCornerShape(16.dp)),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
@@ -59,6 +65,7 @@ fun HelpDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .fillMaxHeight()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -161,7 +168,7 @@ fun HelpDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
+                        .weight(1f)
                         .verticalScroll(rememberScrollState())
                 ) {
                     when (selectedTab) {
@@ -174,12 +181,17 @@ fun HelpDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Close Button
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.End)
+                // Footer: coffee chip on the left, close on the right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.help_close))
+                    CoffeeButton()
+
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.help_close))
+                    }
                 }
             }
         }

@@ -21,6 +21,8 @@
     <string name="help_tab_booty">💰 Booty</string>
     <string name="help_tab_metachemistry">🧪 Metachemistry</string>
     <string name="help_close">Закрыть</string>
+    <string name="settings_coffee_title">Купи мне кофе!</string>
+    <string name="settings_coffee_description">Благодарность за приложение</string>
     <string name="help_d20_format">d20: %1$s</string>
 
     <!-- Командные токены -->

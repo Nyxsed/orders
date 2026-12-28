@@ -41,7 +41,7 @@ import ru.nyxsed.orders.ui.components.HelpDialog
 import ru.nyxsed.orders.ui.components.ImportArmyDialog
 import ru.nyxsed.orders.ui.components.MainTabBar
 import ru.nyxsed.orders.ui.components.RosterScreen
-import ru.nyxsed.orders.ui.components.SavedArmiesDialog
+import ru.nyxsed.orders.ui.components.SavedListsScreen
 import ru.nyxsed.orders.ui.components.TopHeaderBar
 
 @Composable
@@ -56,7 +56,7 @@ fun MainScreen(
     val dataUpdateState by viewModel.dataUpdateState.collectAsState()
     var showHelpDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
-    var showSavedDialog by remember { mutableStateOf(false) }
+    var showListsScreen by remember { mutableStateOf(false) }
     var showDataDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -91,6 +91,22 @@ fun MainScreen(
 
     // Не показываем экран, пока не загружено сохранённое состояние.
     if (!isLoaded) return
+
+    if (showListsScreen) {
+        SavedListsScreen(
+            armies = savedArmies,
+            onSelect = { army ->
+                val plan = viewModel.decodeArmyCode(army.code)
+                if (plan != null) {
+                    showListsScreen = false
+                    applyImportPlan(plan)
+                }
+            },
+            onDelete = { viewModel.deleteSavedArmy(it) },
+            onBack = { showListsScreen = false }
+        )
+        return
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -128,6 +144,14 @@ fun MainScreen(
             // Высота шапки каждой группы (px), чтобы приказы заняли всё оставшееся место.
             val headerHeights = remember { mutableStateMapOf<Int, Int>() }
             val density = LocalDensity.current
+            val orderOwnerLabels = remember(uiState.roster, catalog) {
+                val catalogSnapshot = catalog
+                uiState.roster?.units?.associate { unit ->
+                    val profile = catalogSnapshot?.unit(unit.member)
+                    val label = profile?.let { shortUnitName(it.unitName) } ?: "#${unit.unitId}"
+                    unit.id to label
+                }.orEmpty()
+            }
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -163,6 +187,7 @@ fun MainScreen(
                             onToggleOrder = { orderId -> viewModel.toggleOrder(group.id, orderId) },
                             itemHeight = itemHeight,
                             manualEditingEnabled = uiState.roster == null,
+                            orderOwnerLabel = { unitId -> orderOwnerLabels[unitId] },
                             onHeaderHeightChanged = { headerHeights[group.id] = it },
                             modifier = groupModifier
                         )
@@ -186,8 +211,9 @@ fun MainScreen(
                 catalog = catalog,
                 onUnitAction = { unitId, action -> viewModel.changeRosterUnitState(unitId, action) },
                 onWoundsChange = { unitId, delta -> viewModel.changeRosterWounds(unitId, delta) },
+                onMoveUnit = { unitId, targetGroup -> viewModel.moveRosterUnitToGroup(unitId, targetGroup) },
                 onImportClick = { showImportDialog = true },
-                onSavedListsClick = { showSavedDialog = true },
+                onSavedListsClick = { showListsScreen = true },
                 onDataClick = { showDataDialog = true },
                 modifier = Modifier
                     .fillMaxSize()
@@ -216,21 +242,6 @@ fun MainScreen(
             )
         }
 
-        if (showSavedDialog) {
-            SavedArmiesDialog(
-                armies = savedArmies,
-                onSelect = { army ->
-                    val plan = viewModel.decodeArmyCode(army.code)
-                    if (plan != null) {
-                        showSavedDialog = false
-                        applyImportPlan(plan)
-                    }
-                },
-                onDelete = { viewModel.deleteSavedArmy(it) },
-                onDismiss = { showSavedDialog = false }
-            )
-        }
-
         if (showDataDialog) {
             DataUpdateDialog(
                 state = dataUpdateState,
@@ -240,6 +251,14 @@ fun MainScreen(
             )
         }
     }
+}
+
+private fun shortUnitName(fullName: String): String {
+    val base = fullName.substringBefore(',').trim().ifEmpty { fullName.trim() }
+    val words = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+    var short = if (words.size > 2) words.take(2).joinToString(" ") else base
+    if (short.length > 20) short = short.take(19).trimEnd() + "…"
+    return short
 }
 
 private val ScreenPadding = 8.dp

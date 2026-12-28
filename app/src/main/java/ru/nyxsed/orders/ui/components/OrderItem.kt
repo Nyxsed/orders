@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -25,9 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ru.nyxsed.orders.model.Order
+import ru.nyxsed.orders.model.OrderType
 import ru.nyxsed.orders.ui.rememberTapHaptics
 import ru.nyxsed.orders.ui.theme.OrderColors
 
@@ -40,7 +46,8 @@ fun OrderItem(
     order: Order,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 48.dp
+    height: Dp = 48.dp,
+    ownerLabel: String? = null
 ) {
     val tapHaptics = rememberTapHaptics()
     val typeColor = OrderColors.getThumbColor(order.type)
@@ -103,6 +110,27 @@ fun OrderItem(
             .padding(inset)
     ) {
         val maxOffset = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+
+        if (order.type != OrderType.REGULAR && !ownerLabel.isNullOrBlank()) {
+            val labelSpacing = inset + 2.dp
+            val spacer = thumbSize + inset + 4.dp
+            Text(
+                text = ownerLabel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (greyed) labelSpacing else spacer,
+                        end = if (greyed) spacer else labelSpacing
+                    )
+                    .align(Alignment.Center),
+                fontSize = (height.value * 0.25f).coerceIn(9f, 13f).sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (greyed) 0.5f else 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
 
         Box(
             modifier = Modifier

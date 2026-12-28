@@ -31,6 +31,7 @@ fun GroupSection(
     modifier: Modifier = Modifier,
     itemHeight: Dp = 48.dp,
     manualEditingEnabled: Boolean = true,
+    orderOwnerLabel: (Int) -> String? = { null },
     onHeaderHeightChanged: (Int) -> Unit = {}
 ) {
     Surface(
@@ -78,7 +79,8 @@ fun GroupSection(
                         OrderItem(
                             order = order,
                             onToggle = { onToggleOrder(order.id) },
-                            height = itemHeight
+                            height = itemHeight,
+                            ownerLabel = order.sourceUnitId?.let(orderOwnerLabel)
                         )
                     }
                 }

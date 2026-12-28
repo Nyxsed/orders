@@ -6,10 +6,13 @@ import org.json.JSONObject
 enum class RosterStateAction {
     TOGGLE_ISOLATED,
     TOGGLE_NWI,
+    /** Единое состояние «выбыл»: без сознания или убит. */
     TOGGLE_UNCONSCIOUS,
     CLEAR,
-    KILL,
-    RESURRECT
+    /** Hidden Deployment / Parachutist / Combat Jump: боец высадился/раскрыт. */
+    TOGGLE_DEPLOYED,
+    /** Назначить бойца новым лейтенантом (снимает Loss of Lieutenant). */
+    APPOINT_LIEUTENANT
 }
 
 data class RosterUnit(
@@ -22,18 +25,21 @@ data class RosterUnit(
     val maxWounds: Int = 1,
     val currentWounds: Int = maxWounds,
     val isOffTableDeployment: Boolean = false,
+    val isDeployed: Boolean = false,
     val isIsolated: Boolean = false,
     val isNwi: Boolean = false,
-    val isUnconscious: Boolean = false,
-    val isDead: Boolean = false
+    val isUnconscious: Boolean = false
 ) {
     val member: ArmyMember get() = ArmyMember(0, unitId, profileGroupId, optionId)
 
-    val isActive: Boolean get() = !isDead && !isUnconscious
+    /** Выбыл (без сознания/убит) — приказы заблокированы серым. */
+    val isActive: Boolean get() = !isUnconscious
 
     val isLieutenant: Boolean get() = orders.lieutenant > 0
 
     val isUnavailable: Boolean get() = !isActive || isIsolated
+
+    val isOffTable: Boolean get() = isOffTableDeployment && !isDeployed
 
     fun effectiveOrders(lossOfLt: Boolean = false): OrderCounts {
         if (!isActive) return OrderCounts()
@@ -52,9 +58,9 @@ data class RosterUnit(
         RosterStateAction.TOGGLE_ISOLATED -> copy(isIsolated = !isIsolated)
         RosterStateAction.TOGGLE_NWI -> copy(isNwi = !isNwi)
         RosterStateAction.TOGGLE_UNCONSCIOUS -> copy(isUnconscious = !isUnconscious)
-        RosterStateAction.CLEAR -> copy(isIsolated = false, isNwi = false, isUnconscious = false, isDead = false)
-        RosterStateAction.KILL -> copy(isDead = true)
-        RosterStateAction.RESURRECT -> copy(isDead = false, isUnconscious = false)
+        RosterStateAction.CLEAR -> copy(isIsolated = false, isNwi = false, isUnconscious = false)
+        RosterStateAction.TOGGLE_DEPLOYED -> copy(isDeployed = !isDeployed)
+        RosterStateAction.APPOINT_LIEUTENANT -> this
     }
 }
 
@@ -66,17 +72,9 @@ data class ArmyRoster(
     val units: List<RosterUnit>
 )
 
-/** Applies a roster state change, auto-enables Loss of LT when the Lieutenant is lost and syncs orders. */
-fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppState {
-    val roster = roster ?: return this
-    val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
-    val updated = unit.apply(action)
-    if (updated == unit) return this
-
-    val wasLtUnavailable = roster.units.any { it.isLieutenant && it.isUnavailable }
-    val updatedRoster = roster.copy(
-        units = roster.units.map { if (it.id == unitId) updated else it }
-    )
+private fun AppState.applyRosterChange(updatedRoster: ArmyRoster): AppState {
+    val oldRoster = roster ?: return this
+    val wasLtUnavailable = oldRoster.units.any { it.isLieutenant && it.isUnavailable }
     val isLtUnavailable = updatedRoster.units.any { it.isLieutenant && it.isUnavailable }
     val newLossOfLt = when {
         !wasLtUnavailable && isLtUnavailable -> true
@@ -86,26 +84,83 @@ fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppS
     return copy(roster = updatedRoster, isLossOfLt = newLossOfLt).syncRosterOrders()
 }
 
+/** Applies a roster state change, auto-enables Loss of LT when the Lieutenant is lost and syncs orders. */
+fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppState {
+    val roster = roster ?: return this
+    val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
+
+    if (action == RosterStateAction.APPOINT_LIEUTENANT) {
+        if (unit.isLieutenant || !unit.isActive || unit.isIsolated) return this
+        val updatedUnits = roster.units.map { u ->
+            when {
+                u.id == unitId -> u.copy(orders = u.orders.copy(lieutenant = 1))
+                u.isLieutenant -> u.copy(orders = u.orders.copy(lieutenant = 0))
+                else -> u
+            }
+        }
+        return copy(
+            roster = roster.copy(units = updatedUnits),
+            isLossOfLt = false
+        ).syncRosterOrders()
+    }
+
+    val updated = unit.apply(action)
+    if (updated == unit) return this
+    val finalUnit = if (
+        action == RosterStateAction.TOGGLE_NWI &&
+        !updated.isNwi &&
+        updated.currentWounds == 0
+    ) {
+        updated.copy(isUnconscious = true)
+    } else {
+        updated
+    }
+    val updatedRoster = roster.copy(
+        units = roster.units.map { if (it.id == unitId) finalUnit else it }
+    )
+    return applyRosterChange(updatedRoster)
+}
+
 fun AppState.changeRosterWounds(unitId: Int, delta: Int): AppState {
     val roster = roster ?: return this
     val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
+    val oldWounds = unit.currentWounds
     val max = unit.maxWounds.coerceAtLeast(1)
-    val newWounds = (unit.currentWounds + delta).coerceIn(0, max)
-    if (newWounds == unit.currentWounds) return this
-    return copy(
-        roster = roster.copy(
-            units = roster.units.map {
-                if (it.id == unitId) it.copy(currentWounds = newWounds) else it
-            }
-        )
+    val newWounds = (oldWounds + delta).coerceIn(0, max)
+    if (newWounds == oldWounds) return this
+
+    var updated = unit.copy(currentWounds = newWounds)
+    // 0 wounds -> out of action unless NWI is active; healing from 0 revives.
+    if (newWounds == 0 && !unit.isNwi) {
+        updated = updated.copy(isUnconscious = true)
+    } else if (oldWounds == 0 && newWounds > 0) {
+        updated = updated.copy(isUnconscious = false)
+    }
+    val updatedRoster = roster.copy(
+        units = roster.units.map { if (it.id == unitId) updated else it }
     )
+    return applyRosterChange(updatedRoster)
+}
+
+fun AppState.moveRosterUnitToGroup(unitId: Int, targetGroupIndex: Int): AppState {
+    val roster = roster ?: return this
+    val target = targetGroupIndex.coerceIn(0, ArmyImportPlanner.MAX_GROUPS - 1)
+    val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
+    if (unit.groupIndex == target) return this
+    val updatedRoster = roster.copy(
+        units = roster.units.map {
+            if (it.id == unitId) it.copy(groupIndex = target) else it
+        }
+    )
+    return applyRosterChange(updatedRoster)
 }
 
 /**
  * Rebuilds order lists from the loaded roster, preserving spent state by (unitId, slotIndex):
  * - dead / unconscious troopers keep their orders as blocked grey spent slots;
  * - Isolated troopers and Loss of Lieutenant turn Regular orders into Irregular (yellow);
- * - Hidden Deployment / Parachutist / Combat Jump orders get a special frame;
+ * - off-table Hidden Deployment / Parachutist / Combat Jump orders get a special frame
+ *   until the trooper is marked as deployed/revealed;
  * - manual extra orders are not preserved while a roster is active.
  */
 fun AppState.syncRosterOrders(): AppState {
@@ -149,7 +204,7 @@ fun AppState.syncRosterOrders(): AppState {
                         sourceUnitId = unit.id,
                         slotIndex = slotIndex,
                         isBlocked = blocked,
-                        isSpecialFrame = unit.isOffTableDeployment
+                        isSpecialFrame = unit.isOffTable
                     )
                 )
             }
@@ -179,10 +234,10 @@ internal fun rosterToJson(roster: ArmyRoster): JSONObject {
         obj.put("maxWounds", unit.maxWounds)
         obj.put("currentWounds", unit.currentWounds)
         obj.put("isOffTableDeployment", unit.isOffTableDeployment)
+        obj.put("isDeployed", unit.isDeployed)
         obj.put("isIsolated", unit.isIsolated)
         obj.put("isNwi", unit.isNwi)
         obj.put("isUnconscious", unit.isUnconscious)
-        obj.put("isDead", unit.isDead)
         unitsArray.put(obj)
     }
     json.put("units", unitsArray)
@@ -204,10 +259,11 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
             maxWounds = maxWounds,
             currentWounds = obj.optInt("currentWounds", maxWounds).coerceIn(0, maxWounds),
             isOffTableDeployment = obj.optBoolean("isOffTableDeployment", false),
+            isDeployed = obj.optBoolean("isDeployed", false),
             isIsolated = obj.optBoolean("isIsolated", false),
             isNwi = obj.optBoolean("isNwi", false),
-            isUnconscious = obj.optBoolean("isUnconscious", false),
-            isDead = obj.optBoolean("isDead", false)
+            // Backward compatibility: older versions stored "isDead" separately.
+            isUnconscious = obj.optBoolean("isUnconscious", false) || obj.optBoolean("isDead", false)
         )
     }
     return ArmyRoster(

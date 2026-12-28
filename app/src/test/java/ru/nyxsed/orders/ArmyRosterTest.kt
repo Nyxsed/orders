@@ -15,6 +15,7 @@ import ru.nyxsed.orders.model.OrderType
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.changeRosterUnitState
 import ru.nyxsed.orders.model.changeRosterWounds
+import ru.nyxsed.orders.model.moveRosterUnitToGroup
 
 class ArmyRosterTest {
 
@@ -84,7 +85,7 @@ class ArmyRosterTest {
     }
 
     @Test
-    fun killBlocksOrdersGreySpentAndResurrectRestoresThem() {
+    fun unconsciousBlocksOrdersGreySpentAndRecoveryRestoresThem() {
         val state = importedState()
         val spentState = state.copy(
             groups = state.groups.mapIndexed { index, group ->
@@ -97,27 +98,26 @@ class ArmyRosterTest {
             }
         )
 
-        val killed = spentState.changeRosterUnitState(1, RosterStateAction.KILL)
-        val killedUnit = killed.roster!!.units.first { it.id == 1 }
-        assertTrue(killedUnit.isDead)
-        assertFalse(killedUnit.isActive)
-        assertEquals(1, available(killed, 0, OrderType.REGULAR))
-        assertEquals(0, available(killed, 0, OrderType.TACTICAL_AWARENESS))
-        assertEquals(1, available(killed, 1, OrderType.IRREGULAR))
-        assertEquals(2, blocked(killed, 0).size)
-        assertTrue(blocked(killed, 0).all { it.isSpent })
-        assertTrue(blocked(killed, 0).all { it.sourceUnitId == 1 })
-        // Orders of other models are still clickable/available.
-        assertEquals(1, killed.groups[0].orders.count { !it.isBlocked })
+        val down = spentState.changeRosterUnitState(1, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        val downUnit = down.roster!!.units.first { it.id == 1 }
+        assertTrue(downUnit.isUnconscious)
+        assertFalse(downUnit.isActive)
+        assertEquals(1, available(down, 0, OrderType.REGULAR))
+        assertEquals(0, available(down, 0, OrderType.TACTICAL_AWARENESS))
+        assertEquals(1, available(down, 1, OrderType.IRREGULAR))
+        assertEquals(2, blocked(down, 0).size)
+        assertTrue(blocked(down, 0).all { it.isSpent })
+        assertTrue(blocked(down, 0).all { it.sourceUnitId == 1 })
+        assertEquals(1, down.groups[0].orders.count { !it.isBlocked })
 
-        val resurrected = killed.changeRosterUnitState(1, RosterStateAction.RESURRECT)
-        val unit = resurrected.roster!!.units.first { it.id == 1 }
-        assertFalse(unit.isDead)
+        val revived = down.changeRosterUnitState(1, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        val unit = revived.roster!!.units.first { it.id == 1 }
+        assertFalse(unit.isUnconscious)
         assertTrue(unit.isActive)
-        assertEquals(2, available(resurrected, 0, OrderType.REGULAR))
-        assertEquals(1, available(resurrected, 0, OrderType.TACTICAL_AWARENESS))
-        assertEquals(1, available(resurrected, 1, OrderType.IRREGULAR))
-        assertTrue(blocked(resurrected, 0).isEmpty())
+        assertEquals(2, available(revived, 0, OrderType.REGULAR))
+        assertEquals(1, available(revived, 0, OrderType.TACTICAL_AWARENESS))
+        assertEquals(1, available(revived, 1, OrderType.IRREGULAR))
+        assertTrue(blocked(revived, 0).isEmpty())
     }
 
     @Test
@@ -155,52 +155,69 @@ class ArmyRosterTest {
     }
 
     @Test
-    fun clearingFlagsOnDeadUnitRestoresOrders() {
-        val dead = importedState().changeRosterUnitState(3, RosterStateAction.KILL)
-        assertEquals(0, available(dead, 1, OrderType.IRREGULAR))
-        assertEquals(1, blocked(dead, 1).size)
-        val cleared = dead.changeRosterUnitState(3, RosterStateAction.CLEAR)
+    fun clearingFlagsOnUnconsciousUnitRestoresOrders() {
+        val down = importedState().changeRosterUnitState(3, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        assertEquals(0, available(down, 1, OrderType.IRREGULAR))
+        assertEquals(1, blocked(down, 1).size)
+        val cleared = down.changeRosterUnitState(3, RosterStateAction.CLEAR)
         assertTrue(cleared.roster!!.units.first { it.id == 3 }.isActive)
         assertEquals(1, available(cleared, 1, OrderType.IRREGULAR))
         assertEquals(0, blocked(cleared, 1).size)
     }
 
     @Test
-    fun lieutenantDeathEnablesLossOfLtAndTurnsOtherRegularsIrregular() {
+    fun lieutenantLossEnablesLossOfLtAndTurnsOtherRegularsIrregular() {
         val state = lieutenantState()
         assertEquals(1, available(state, 0, OrderType.LIEUTENANT))
         assertEquals(2, available(state, 0, OrderType.REGULAR))
         assertFalse(state.isLossOfLt)
 
-        val killed = state.changeRosterUnitState(1, RosterStateAction.KILL)
-        assertTrue(killed.isLossOfLt)
-        // Lieutenant's own orders are blocked grey and spent (Regular + Lieutenant).
-        assertEquals(2, blocked(killed, 0).size)
-        assertTrue(blocked(killed, 0).all { it.isSpent })
-        assertEquals(0, available(killed, 0, OrderType.LIEUTENANT))
-        // Other unit's Regular becomes Irregular, Tactical remains.
-        assertEquals(0, available(killed, 0, OrderType.REGULAR))
-        assertEquals(1, available(killed, 0, OrderType.IRREGULAR))
-        assertEquals(1, available(killed, 0, OrderType.TACTICAL_AWARENESS))
-        // Group 2: regular + irregular both become Irregular.
-        assertEquals(2, available(killed, 1, OrderType.IRREGULAR))
+        val down = state.changeRosterUnitState(1, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        assertTrue(down.isLossOfLt)
+        assertEquals(2, blocked(down, 0).size)
+        assertTrue(blocked(down, 0).all { it.isSpent })
+        assertEquals(0, available(down, 0, OrderType.LIEUTENANT))
+        assertEquals(0, available(down, 0, OrderType.REGULAR))
+        assertEquals(1, available(down, 0, OrderType.IRREGULAR))
+        assertEquals(1, available(down, 0, OrderType.TACTICAL_AWARENESS))
+        assertEquals(2, available(down, 1, OrderType.IRREGULAR))
     }
 
     @Test
-    fun tacticalAwarenessOrderIsBlockedWhenItsOwnerDies() {
+    fun appointingNewLieutenantCancelsLossOfLtAndMovesLtOrder() {
+        val state = lieutenantState().changeRosterUnitState(1, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        assertTrue(state.isLossOfLt)
+
+        val appointed = state.changeRosterUnitState(2, RosterStateAction.APPOINT_LIEUTENANT)
+        assertFalse(appointed.isLossOfLt)
+        val newLt = appointed.roster!!.units.first { it.id == 2 }
+        val oldLt = appointed.roster!!.units.first { it.id == 1 }
+        assertTrue(newLt.isLieutenant)
+        assertFalse(oldLt.isLieutenant)
+        assertTrue(oldLt.isUnconscious)
+        assertEquals(1, available(appointed, 0, OrderType.LIEUTENANT))
+        // New Lt is active: its base Regular order is Regular again, no more LoL conversion.
+        assertEquals(1, available(appointed, 0, OrderType.REGULAR))
+        assertEquals(0, available(appointed, 0, OrderType.IRREGULAR))
+        assertEquals(1, available(appointed, 0, OrderType.TACTICAL_AWARENESS))
+        // Old Lt's own Regular order remains blocked grey and it lost its Lt order.
+        assertEquals(1, blocked(appointed, 0).size)
+        assertTrue(blocked(appointed, 0).all { it.sourceUnitId == 1 })
+    }
+
+    @Test
+    fun tacticalAwarenessOrderIsBlockedWhenItsOwnerGoesDown() {
         val state = lieutenantState()
-        val dead = state.changeRosterUnitState(2, RosterStateAction.KILL)
-        assertTrue(blocked(dead, 0).any { it.type == OrderType.TACTICAL_AWARENESS })
-        assertEquals(0, available(dead, 0, OrderType.TACTICAL_AWARENESS))
-        // Other tactical-free units remain available.
-        assertEquals(1, available(dead, 0, OrderType.REGULAR))
+        val down = state.changeRosterUnitState(2, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        assertTrue(blocked(down, 0).any { it.type == OrderType.TACTICAL_AWARENESS })
+        assertEquals(0, available(down, 0, OrderType.TACTICAL_AWARENESS))
+        assertEquals(1, available(down, 0, OrderType.REGULAR))
     }
 
     @Test
     fun rosterStateRoundTripsThroughJson() {
         val state = lieutenantState()
-            .changeRosterUnitState(1, RosterStateAction.KILL)
-            .changeRosterWounds(2, -1)
+            .changeRosterUnitState(1, RosterStateAction.TOGGLE_UNCONSCIOUS)
             .changeRosterUnitState(2, RosterStateAction.TOGGLE_ISOLATED)
         val restored = AppState.fromJson(state.toJson())
         assertNotNull(restored)
@@ -212,14 +229,12 @@ class ArmyRosterTest {
         assertTrue(blockedOrders.all { it.isSpent })
         val unit2 = restored.roster!!.units.first { it.id == 2 }
         assertTrue(unit2.isIsolated)
-        assertEquals(0, unit2.currentWounds)
         assertTrue(restored.groups[0].orders.any { it.type == OrderType.TACTICAL_AWARENESS && !it.isBlocked })
-        // Group 2 regular+irregular orders became Irregular due to Loss of LT.
         assertEquals(2, restored.groups[1].orders.count { it.type == OrderType.IRREGULAR && !it.isBlocked })
     }
 
     @Test
-    fun offTableDeploymentFlagsOrdersWithSpecialFrame() {
+    fun offTableDeploymentFrameDisappearsAfterDeploying() {
         val data = ArmyCodeData(
             sectorialId = 501,
             sectorialName = "nomads",
@@ -230,45 +245,82 @@ class ArmyRosterTest {
         val plan = ArmyImportPlanner.plan(
             data = data,
             sourceCode = "code",
-            lookup = { OrderCounts(regular = 1) },
-            offTableLookup = { it.unitId == 2 }
+            offTableLookup = { it.unitId == 2 },
+            lookup = { OrderCounts(regular = 1) }
         )
         val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
-        val orders = state.groups[0].orders
-        assertEquals(2, orders.size)
-        val normal = orders.first { it.sourceUnitId == 1 }
-        val offTable = orders.first { it.sourceUnitId == 2 }
-        assertFalse(normal.isSpecialFrame)
-        assertTrue(offTable.isSpecialFrame)
-        assertFalse(offTable.isBlocked)
-        assertFalse(offTable.isSpent)
+        val hiddenUnit = state.roster!!.units.first { it.unitId == 2 }
+        assertTrue(state.groups[0].orders.first { it.sourceUnitId == hiddenUnit.id }.isSpecialFrame)
+        assertFalse(state.groups[0].orders.first { it.sourceUnitId != hiddenUnit.id }.isSpecialFrame)
+
+        val deployed = state.changeRosterUnitState(hiddenUnit.id, RosterStateAction.TOGGLE_DEPLOYED)
+        assertTrue(deployed.roster!!.units.first { it.unitId == 2 }.isDeployed)
+        assertFalse(deployed.groups[0].orders.any { it.isSpecialFrame })
+        assertTrue(deployed.groups[0].orders.all { !it.isBlocked && !it.isSpent })
     }
 
     @Test
-    fun woundsCounterClampsAndPersistsInRoster() {
+    fun movingUnitBetweenGroupsMovesItsOrdersAndKeepsSpentState() {
+        val state = importedState()
+        val unit1 = state.roster!!.units.first { it.id == 1 }
+        val orderId = state.groups[0].orders.first { it.sourceUnitId == unit1.id }.id
+        val withSpent = state.copy(
+            groups = state.groups.mapIndexed { index, group ->
+                if (index == 0) group.copy(orders = group.orders.map {
+                    if (it.id == orderId) it.copy(isSpent = true) else it
+                }) else group
+            }
+        )
+
+        val moved = withSpent.moveRosterUnitToGroup(unit1.id, 1)
+        assertEquals(1, moved.roster!!.units.first { it.id == unit1.id }.groupIndex)
+        // Unit 1's Regular + Tactical orders are now in group 2, group 1 has only unit 2.
+        assertEquals(1, moved.groups[0].orders.size)
+        assertEquals(2, moved.groups[0].orders.single().sourceUnitId)
+        assertEquals(2, moved.groups[1].orders.count { it.sourceUnitId == unit1.id })
+        assertTrue(moved.groups[1].orders.first { it.id == orderId }.isSpent)
+        // Move back.
+        val back = moved.moveRosterUnitToGroup(unit1.id, 0)
+        assertEquals(3, back.groups[0].orders.size)
+        assertTrue(back.groups[1].orders.any { it.type == OrderType.IRREGULAR })
+    }
+
+    @Test
+    fun woundsAutoUnconsciousAndHealingRevivesUnlessNwi() {
         val data = ArmyCodeData(
             sectorialId = 501,
             sectorialName = "nomads",
             armyName = "Wounds",
             maxPoints = 300,
-            groups = listOf(ArmyCombatGroup(1, false, listOf(member(1))))
+            groups = listOf(ArmyCombatGroup(1, false, listOf(member(1), member(2))))
         )
         val plan = ArmyImportPlanner.plan(
             data = data,
             sourceCode = "code",
-            lookup = { OrderCounts(regular = 1) },
-            woundsLookup = { 3 }
+            woundsLookup = { 2 },
+            lookup = { OrderCounts(regular = 1) }
         )
         val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
-        val unit = state.roster!!.units.single()
-        assertEquals(3, unit.maxWounds)
-        assertEquals(3, unit.currentWounds)
+        val unit1 = state.roster!!.units.first { it.id == 1 }
+        val unit2 = state.roster!!.units.first { it.id == 2 }
+        assertEquals(2, unit1.maxWounds)
 
-        val damaged = state.changeRosterWounds(unit.id, -2)
-        assertEquals(1, damaged.roster!!.units.single().currentWounds)
-        val over = damaged.changeRosterWounds(unit.id, -5)
-        assertEquals(0, over.roster!!.units.single().currentWounds)
-        val healed = over.changeRosterWounds(unit.id, 10)
-        assertEquals(3, healed.roster!!.units.single().currentWounds)
+        val oneWound = state.changeRosterWounds(unit1.id, -1)
+        assertTrue(oneWound.roster!!.units.first { it.id == 1 }.isActive)
+        val zeroWounds = oneWound.changeRosterWounds(unit1.id, -1)
+        val down = zeroWounds.roster!!.units.first { it.id == 1 }
+        assertEquals(0, down.currentWounds)
+        assertTrue(down.isUnconscious)
+        assertTrue(blocked(zeroWounds, 0).any { it.sourceUnitId == unit1.id })
+        val healed = zeroWounds.changeRosterWounds(unit1.id, 1)
+        assertTrue(healed.roster!!.units.first { it.id == 1 }.isActive)
+
+        // NWI prevents auto-unconscious at 0 wounds.
+        val nwiState = state.changeRosterUnitState(unit2.id, RosterStateAction.TOGGLE_NWI)
+        val nwiDown = nwiState.changeRosterWounds(unit2.id, -2)
+        val nwiUnit = nwiDown.roster!!.units.first { it.id == 2 }
+        assertEquals(0, nwiUnit.currentWounds)
+        assertFalse(nwiUnit.isUnconscious)
+        assertFalse(blocked(nwiDown, 0).any { it.sourceUnitId == unit2.id })
     }
 }

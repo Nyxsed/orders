@@ -62,13 +62,65 @@ function Convert-WikiToText([string]$text) {
 function Get-ShortDescription([string]$wikitext) {
     $clean = Convert-WikiToText $wikitext
     if (-not $clean) { return '' }
-    if ($clean.Length -le 320) { return $clean }
-    $cut = $clean.Substring(0, 320)
+    $maxLength = 180
+    if ($clean.Length -le $maxLength) { return $clean }
+    $cut = $clean.Substring(0, $maxLength)
     $lastSentence = $cut.LastIndexOf('. ')
-    if ($lastSentence -gt 120) { return $cut.Substring(0, $lastSentence + 1) }
+    if ($lastSentence -gt 70) { return $cut.Substring(0, $lastSentence + 1) }
     $lastSpace = $cut.LastIndexOf(' ')
-    if ($lastSpace -gt 80) { return $cut.Substring(0, $lastSpace).TrimEnd() + '…' }
+    if ($lastSpace -gt 50) { return $cut.Substring(0, $lastSpace).TrimEnd() + '…' }
     return $cut.TrimEnd() + '…'
+}
+
+$manualDescriptions = @{
+    'no cube' = 'This Trooper does not have a Cube.'
+    'not impetuous' = 'This Trooper is not Impetuous.'
+    'mechanical transmutation' = 'Allows the Trooper to switch between its profiles and loadouts during the game.'
+    'surface' = 'Surface environment/deployment keyword; see mission rules.'
+    'deepspace' = 'Deepspace environment keyword; see mission rules.'
+    'journalist l1' = 'Journalist Special Skill, level 1.'
+    'journalist l2' = 'Journalist Special Skill, level 2.'
+    'journalist' = 'Journalist Special Skill.'
+    'civvie' = 'Civilian character; see scenario rules.'
+    'old spec-ops' = 'Legacy Spec-Ops profile from an earlier edition.'
+    'auxiliar' = 'Auxiliar Special Skill; see the unit rules.'
+    'cc=21' = 'Spec-Ops profile with CC characteristic 21.'
+    'bs=12' = 'Spec-Ops profile with BS characteristic 12.'
+    'bs=11' = 'Spec-Ops profile with BS characteristic 11.'
+    'bts=3' = 'Spec-Ops profile with BTS characteristic 3.'
+    'infinity team-ops' = 'Team-Ops profile; see the Infinity Team-Ops rules.'
+    'tinbot: ecm guided' = 'TinBot equipped with a Guided ECM.'
+    'tinbot (repeater)' = 'TinBot that functions as a Repeater.'
+    'adhesive' = 'Non-lethal Adhesive ammunition that applies the Adhesive state instead of wounds.'
+    'n/ap/exp' = 'Combined ammunition: Normal, Armour Piercing and Explosive.'
+    'n+e/m' = 'Combined ammunition: Normal and Electromagnetic.'
+    'monofilament' = 'Monofilament special ammunition.'
+    'viral' = 'Viral special ammunition.'
+    'e/m2' = 'Enhanced Electromagnetic ammunition.'
+    'n/ap' = 'Combined ammunition: Normal and Armour Piercing.'
+    'n/t2' = 'Combined ammunition: Normal and T2.'
+    'ap/da' = 'Combined ammunition: Armour Piercing and Double Action.'
+    'n+em' = 'Combined ammunition: Normal and Electromagnetic.'
+    'n/ap/da' = 'Combined ammunition: Normal, Armour Piercing and Double Action.'
+    'flash' = 'Non-lethal Flash ammunition.'
+    'dep. repeater' = 'Deployable Repeater equipment.'
+    'nanotec' = 'Nanotechnological special ammunition.'
+    'ap/fire' = 'Combined ammunition: Armour Piercing and Fire.'
+    'swarm' = 'Swarm special ammunition.'
+    'k1' = 'K1 special ammunition.'
+    'breaker' = 'Breaker special ammunition.'
+    'nimbus' = 'Nimbus special ammunition.'
+    'ap/shock' = 'Combined ammunition: Armour Piercing and Shock.'
+    'pheromonic' = 'Pheromonic special ammunition.'
+    'ap/shock/da' = 'Combined ammunition: Armour Piercing, Shock and Double Action.'
+    'ap+t2' = 'Combined ammunition: Armour Piercing and T2.'
+    'fire' = 'Incendiary Fire ammunition.'
+    '[*]' = 'Weapon profile marker [*]; see Infinity rules.'
+    '[**]' = 'Weapon profile marker [**]; see Infinity rules.'
+    '[***]' = 'Weapon profile marker [***]; see Infinity rules.'
+    'disposable (1)' = 'Disposable weapon or Equipment: can be used once per game, then it is removed.'
+    'disposable (2)' = 'Disposable weapon or Equipment: can be used twice per game, then it is removed.'
+    'disposable (3)' = 'Disposable weapon or Equipment: can be used three times per game, then it is removed.'
 }
 
 function Fetch-WikiPages([string[]]$titles) {
@@ -277,7 +329,16 @@ function Find-WikiTitle([string]$name) {
     return $found
 }
 
+function Get-ManualDescription([string]$name) {
+    if (-not $name) { return '' }
+    $key = (Sanitize $name).ToLowerInvariant()
+    if ($manualDescriptions.ContainsKey($key)) { return $manualDescriptions[$key] }
+    return ''
+}
+
 function Get-KeywordDescription([string]$wiki, [string]$fallbackName) {
+    $manual = Get-ManualDescription $fallbackName
+    if ($manual) { return $manual }
     $title = Get-WikiTitle $wiki
     if ($title -and $wikiPages.ContainsKey($title)) {
         $d = Get-ShortDescription $wikiPages[$title]
@@ -323,11 +384,17 @@ if ($foundSearchTitles.Count -gt 0) {
 }
 
 function Get-KeywordDescriptionWithSearch([string]$wiki, [string]$name) {
+    $manual = Get-ManualDescription $name
+    if ($manual) { return $manual }
     $d = Get-KeywordDescription $wiki $name
     if ($d) { return $d }
     $t = Find-WikiTitle $name
-    if ($t -and $wikiPages.ContainsKey($t)) { return Get-ShortDescription $wikiPages[$t] }
-    return ''
+    if ($t -and $wikiPages.ContainsKey($t)) {
+        $desc = Get-ShortDescription $wikiPages[$t]
+        if ($desc) { return $desc }
+    }
+    if ($t -and $t -ne 'Traits') { return "See the Infinity Wiki: $t." }
+    return 'See the Infinity rules for details.'
 }
 
 $skillLines = @()
@@ -360,12 +427,14 @@ $allPropNames = @($meta.weapons | ForEach-Object { $_.properties } | Where-Objec
 $propLines = @()
 foreach ($p in $allPropNames) {
     $key = (Sanitize ([string]$p)).ToLowerInvariant()
-    $desc = ''
-    if ($traitDescriptions.ContainsKey($key)) { $desc = $traitDescriptions[$key] }
-    else {
-        # Try a prefix match, e.g. "Disposable (2)" -> "disposable"
-        foreach ($tk in $traitDescriptions.Keys) {
-            if ($key.StartsWith($tk) -or $tk.StartsWith($key)) { $desc = $traitDescriptions[$tk]; break }
+    $desc = Get-ManualDescription ([string]$p)
+    if (-not $desc) {
+        if ($traitDescriptions.ContainsKey($key)) { $desc = $traitDescriptions[$key] }
+        else {
+            # Try a prefix match, e.g. "Disposable (2)" -> "disposable"
+            foreach ($tk in $traitDescriptions.Keys) {
+                if ($key.StartsWith($tk) -or $tk.StartsWith($key)) { $desc = $traitDescriptions[$tk]; break }
+            }
         }
     }
     if (-not $desc) { $desc = Get-KeywordDescriptionWithSearch '' ([string]$p) }

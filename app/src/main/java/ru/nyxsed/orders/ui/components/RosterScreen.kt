@@ -61,6 +61,7 @@ fun RosterScreen(
     catalog: ArmyCatalog?,
     onUnitAction: (Int, RosterStateAction) -> Unit,
     onWoundsChange: (Int, Int) -> Unit,
+    onMoveUnit: (Int, Int) -> Unit,
     onImportClick: () -> Unit,
     onSavedListsClick: () -> Unit,
     onDataClick: () -> Unit,
@@ -81,6 +82,9 @@ fun RosterScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            if (roster != null) {
+                SectorialIcon(sectorialId = roster.sectorialId, size = 26.dp)
+            }
             Text(
                 text = stringResource(R.string.roster_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -132,6 +136,14 @@ fun RosterScreen(
                 }
             }
             else -> {
+                val lostPoints = roster.units
+                    .filter { !it.isActive }
+                    .sumOf { catalog.unit(it.member)?.points ?: 0 }
+                val lostPercent = if (roster.maxPoints > 0) {
+                    kotlin.math.round((lostPoints * 100f) / roster.maxPoints).toInt()
+                } else {
+                    0
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -150,6 +162,21 @@ fun RosterScreen(
                         },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.roster_casualties,
+                            lostPoints,
+                            roster.maxPoints,
+                            lostPercent
+                        ),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (lostPoints > 0) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
 
                     (0 until 2).forEach { groupIndex ->
@@ -177,6 +204,7 @@ fun RosterScreen(
                                     catalog = catalog,
                                     onAction = { action -> onUnitAction(unit.id, action) },
                                     onWoundsDelta = { delta -> onWoundsChange(unit.id, delta) },
+                                    onMoveGroup = { onMoveUnit(unit.id, 1 - unit.groupIndex) },
                                     onKeywordClick = { selectedKeyword = it },
                                     onWeaponClick = { selectedWeapon = it }
                                 )
@@ -226,6 +254,7 @@ private fun RosterUnitCard(
     catalog: ArmyCatalog,
     onAction: (RosterStateAction) -> Unit,
     onWoundsDelta: (Int) -> Unit,
+    onMoveGroup: () -> Unit,
     onKeywordClick: (KeywordEntry) -> Unit,
     onWeaponClick: (WeaponProfile) -> Unit
 ) {
@@ -233,9 +262,8 @@ private fun RosterUnitCard(
     val pointsLabel = stringResource(R.string.roster_points_short)
     val inactive = !unit.isActive
     val borderColor = when {
-        unit.isDead -> MaterialTheme.colorScheme.error
+        unit.isUnconscious -> MaterialTheme.colorScheme.error
         unit.isIsolated -> OrderColors.IrregularThumb
-        inactive -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
     }
 
@@ -258,11 +286,22 @@ private fun RosterUnitCard(
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = profile?.unitName ?: stringResource(R.string.roster_unknown_unit, unit.unitId),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = profile?.unitName ?: stringResource(R.string.roster_unknown_unit, unit.unitId),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        if (unit.isLieutenant) {
+                            StatusBadge(
+                                stringResource(R.string.roster_lt_badge),
+                                MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     if (profile != null) {
                         val loadout = buildString {
                             if (profile.optionName.isNotBlank()) append(profile.optionName)
@@ -300,11 +339,15 @@ private fun RosterUnitCard(
                 }
             }
 
-            if (profile != null && catalog.hasOffTableDeployment(profile)) {
-                StatusBadge(stringResource(R.string.roster_state_offtable), MaterialTheme.colorScheme.primary)
+            if (unit.isOffTableDeployment) {
+                StatusBadge(
+                    stringResource(
+                        if (unit.isDeployed) R.string.roster_state_deployed else R.string.roster_state_offtable
+                    ),
+                    if (unit.isDeployed) MaterialTheme.colorScheme.primary else OrderColors.IrregularThumb
+                )
             }
-            if (unit.isDead) StatusBadge(stringResource(R.string.roster_state_dead), MaterialTheme.colorScheme.error)
-            if (unit.isUnconscious) StatusBadge(stringResource(R.string.roster_state_unconscious), MaterialTheme.colorScheme.tertiary)
+            if (unit.isUnconscious) StatusBadge(stringResource(R.string.roster_state_unconscious), MaterialTheme.colorScheme.error)
             if (unit.isIsolated) StatusBadge(stringResource(R.string.roster_state_isolated), OrderColors.IrregularThumb)
             if (unit.isNwi) StatusBadge(stringResource(R.string.roster_state_nwi), MaterialTheme.colorScheme.primary)
 
@@ -435,6 +478,7 @@ private fun RosterUnitCard(
                 StateButton(
                     text = stringResource(R.string.roster_state_unconscious),
                     active = unit.isUnconscious,
+                    accent = MaterialTheme.colorScheme.error,
                     onClick = { onAction(RosterStateAction.TOGGLE_UNCONSCIOUS) }
                 )
                 StateButton(
@@ -442,17 +486,27 @@ private fun RosterUnitCard(
                     active = false,
                     onClick = { onAction(RosterStateAction.CLEAR) }
                 )
+                if (unit.isOffTableDeployment) {
+                    StateButton(
+                        text = stringResource(
+                            if (unit.isDeployed) R.string.roster_action_undeploy else R.string.roster_action_deploy
+                        ),
+                        active = unit.isDeployed,
+                        onClick = { onAction(RosterStateAction.TOGGLE_DEPLOYED) }
+                    )
+                }
+                if (!unit.isLieutenant && unit.isActive && !unit.isIsolated && canBeLieutenant(profile, catalog)) {
+                    StateButton(
+                        text = stringResource(R.string.roster_action_appoint_lt),
+                        active = false,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onClick = { onAction(RosterStateAction.APPOINT_LIEUTENANT) }
+                    )
+                }
                 StateButton(
-                    text = stringResource(R.string.roster_action_kill),
-                    active = unit.isDead,
-                    accent = MaterialTheme.colorScheme.error,
-                    onClick = { onAction(RosterStateAction.KILL) }
-                )
-                StateButton(
-                    text = stringResource(R.string.roster_action_resurrect),
+                    text = stringResource(R.string.roster_move_to_group, 2 - unit.groupIndex),
                     active = false,
-                    accent = MaterialTheme.colorScheme.primary,
-                    onClick = { onAction(RosterStateAction.RESURRECT) }
+                    onClick = onMoveGroup
                 )
             }
         }
@@ -510,6 +564,14 @@ private fun StateButton(
             .padding(horizontal = 7.dp, vertical = 4.dp)
     ) {
         Text(text = text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = foreground)
+    }
+}
+
+private fun canBeLieutenant(profile: UnitCatalogEntry?, catalog: ArmyCatalog): Boolean {
+    if (profile == null) return true
+    if (profile.typeName.equals("REM", ignoreCase = true)) return false
+    return profile.charIds.none { id ->
+        catalog.chars[id]?.name.equals("Irregular", ignoreCase = true)
     }
 }
 

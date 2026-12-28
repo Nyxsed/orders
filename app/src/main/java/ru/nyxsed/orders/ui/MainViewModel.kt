@@ -30,6 +30,7 @@ import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.SavedArmy
 import ru.nyxsed.orders.model.changeRosterUnitState
 import ru.nyxsed.orders.model.changeRosterWounds
+import ru.nyxsed.orders.model.moveRosterUnitToGroup
 import ru.nyxsed.orders.model.syncRosterOrders
 import java.io.File
 
@@ -110,6 +111,7 @@ class MainViewModel(
             if (loaded != null) {
                 _catalog.value = loaded
                 _dataUpdateState.value = _dataUpdateState.value.copy(currentVersion = loaded.version)
+                enrichSavedArmyNames()
             }
         }
     }
@@ -460,13 +462,27 @@ class MainViewModel(
         val code = plan.sourceCode.trim()
         if (code.isEmpty()) return
         val now = System.currentTimeMillis()
+        val names = plan.groups
+            .flatMap { it.units }
+            .flatMap { unit ->
+                val profile = getCatalog()?.unit(unit.member)
+                listOfNotNull(
+                    profile?.unitName?.takeIf { it.isNotBlank() },
+                    profile?.optionName?.takeIf {
+                        it.isNotBlank() && !it.equals(profile.unitName, ignoreCase = true)
+                    }
+                )
+            }
+            .distinct()
         val saved = SavedArmy(
             id = now,
             name = plan.armyName ?: plan.sectorialName.ifBlank { "Army" },
             code = code,
+            sectorialId = plan.sectorialId,
             sectorialName = plan.sectorialName,
             maxPoints = plan.maxPoints,
-            savedAt = now
+            savedAt = now,
+            unitNames = names
         )
         val updated = listOf(saved) + _savedArmies.value.filterNot { it.code == code }
         _savedArmies.value = updated
@@ -477,6 +493,48 @@ class MainViewModel(
         val updated = _savedArmies.value.filterNot { it.id == id }
         _savedArmies.value = updated
         persistSavedArmies(updated)
+    }
+
+    private fun enrichSavedArmyNames() {
+        val current = _savedArmies.value
+        if (current.isEmpty()) return
+        var changed = false
+        val enriched = current.map { army ->
+            if (army.unitNames.isNotEmpty() && army.sectorialId != 0) {
+                army
+            } else {
+                val plan = decodeArmyCode(army.code)
+                if (plan == null) {
+                    army
+                } else {
+                    changed = true
+                    army.copy(
+                        sectorialId = if (army.sectorialId != 0) army.sectorialId else plan.sectorialId,
+                        unitNames = if (army.unitNames.isNotEmpty()) army.unitNames else planUnitNames(plan)
+                    )
+                }
+            }
+        }
+        if (changed) {
+            _savedArmies.value = enriched
+            persistSavedArmies(enriched)
+        }
+    }
+
+    private fun planUnitNames(plan: ArmyImportPlan): List<String> {
+        val catalog = getCatalog()
+        return plan.groups
+            .flatMap { it.units }
+            .flatMap { unit ->
+                val profile = catalog?.unit(unit.member)
+                listOfNotNull(
+                    profile?.unitName?.takeIf { it.isNotBlank() },
+                    profile?.optionName?.takeIf {
+                        it.isNotBlank() && !it.equals(profile.unitName, ignoreCase = true)
+                    }
+                )
+            }
+            .distinct()
     }
 
     private fun persistSavedArmies(armies: List<SavedArmy>) {
@@ -500,6 +558,12 @@ class MainViewModel(
     fun changeRosterWounds(unitId: Int, delta: Int) {
         val currentState = _uiState.value
         val newState = currentState.changeRosterWounds(unitId, delta)
+        if (newState != currentState) updateState(newState)
+    }
+
+    fun moveRosterUnitToGroup(unitId: Int, targetGroupIndex: Int) {
+        val currentState = _uiState.value
+        val newState = currentState.moveRosterUnitToGroup(unitId, targetGroupIndex)
         if (newState != currentState) updateState(newState)
     }
 

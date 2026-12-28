@@ -45,7 +45,8 @@ import ru.nyxsed.orders.R
 
 @Composable
 fun HelpDialog(
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenImport: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Cmd Tokens, 1: Speedball, 2: Booty, 3: Metachemistry
 
@@ -87,6 +88,13 @@ fun HelpDialog(
                             text = stringResource(R.string.help_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                    TextButton(onClick = onOpenImport) {
+                        Text(
+                            text = stringResource(R.string.import_army),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
                         )
                     }
                 }

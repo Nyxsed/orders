@@ -27,6 +27,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ru.nyxsed.orders.model.Order
+import ru.nyxsed.orders.ui.rememberTapHaptics
 import ru.nyxsed.orders.ui.theme.OrderColors
 
 /**
@@ -40,6 +41,7 @@ fun OrderItem(
     modifier: Modifier = Modifier,
     height: Dp = 48.dp
 ) {
+    val tapHaptics = rememberTapHaptics()
     val typeColor = OrderColors.getThumbColor(order.type)
     val spentTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val spentThumb = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
@@ -69,7 +71,10 @@ fun OrderItem(
             .height(height)
             .clip(RoundedCornerShape(height / 2))
             .background(trackColor)
-            .clickable { onToggle() }
+            .clickable {
+                tapHaptics()
+                onToggle()
+            }
             .padding(inset)
     ) {
         val maxOffset = (maxWidth - thumbSize).coerceAtLeast(0.dp)

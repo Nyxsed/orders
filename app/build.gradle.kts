@@ -55,4 +55,5 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation("androidx.datastore:datastore-preferences:1.3.0")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }

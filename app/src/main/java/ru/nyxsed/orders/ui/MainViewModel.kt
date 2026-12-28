@@ -9,17 +9,42 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.nyxsed.orders.model.AppState
+import ru.nyxsed.orders.model.ArmyCatalog
+import ru.nyxsed.orders.model.ArmyCodeParser
+import ru.nyxsed.orders.model.ArmyDataUpdater
+import ru.nyxsed.orders.model.ArmyImportPlan
+import ru.nyxsed.orders.model.ArmyImportPlanner
+import ru.nyxsed.orders.model.ArmyOrdersTable
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.model.OrderType
+import ru.nyxsed.orders.model.RosterStateAction
+import ru.nyxsed.orders.model.SavedArmy
+import ru.nyxsed.orders.model.changeRosterUnitState
+import java.io.File
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "orders_state_prefs")
+
+data class DataUpdateState(
+    val currentVersion: String = "",
+    val latestVersion: String? = null,
+    val isChecking: Boolean = false,
+    val isUpdating: Boolean = false,
+    val error: Boolean = false
+) {
+    val updateAvailable: Boolean
+        get() = latestVersion?.let { latest ->
+            currentVersion.isBlank() || ArmyDataUpdater.compareVersions(latest, currentVersion) > 0
+        } ?: false
+}
 
 class MainViewModel(
     application: Application
@@ -27,6 +52,7 @@ class MainViewModel(
 
     private val dataStore = application.applicationContext.dataStore
     private val stateKey = stringPreferencesKey("app_state_json")
+    private val savedArmiesKey = stringPreferencesKey("saved_armies_json")
 
     private val _uiState: MutableStateFlow<AppState> = MutableStateFlow(AppState.createInitialState())
     val uiState: StateFlow<AppState> = _uiState.asStateFlow()
@@ -36,8 +62,23 @@ class MainViewModel(
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
-    // Состояние до последнего полного сброса — для кнопки «Отменить».
-    private var stateBeforeFullReset: AppState? = null
+    private val _catalog = MutableStateFlow<ArmyCatalog?>(null)
+    val catalog: StateFlow<ArmyCatalog?> = _catalog.asStateFlow()
+
+    private val _savedArmies = MutableStateFlow<List<SavedArmy>>(emptyList())
+    val savedArmies: StateFlow<List<SavedArmy>> = _savedArmies.asStateFlow()
+
+    private val _dataUpdateState = MutableStateFlow(DataUpdateState())
+    val dataUpdateState: StateFlow<DataUpdateState> = _dataUpdateState.asStateFlow()
+
+    // Состояние до последнего сброса/импорта — для кнопки «Отменить».
+    private var stateBeforeReset: AppState? = null
+    private var resetSnapshotToken = 0L
+
+    @Volatile
+    private var ordersTable: ArmyOrdersTable? = null
+
+    private val app: Application get() = getApplication<Application>()
 
     init {
         viewModelScope.launch {
@@ -50,11 +91,45 @@ class MainViewModel(
                         _uiState.value = loadedState
                     }
                 }
+                _savedArmies.value = SavedArmy.listFromJson(preferences[savedArmiesKey])
             } catch (_: Exception) {
                 // Fallback to initial state
             } finally {
                 _isLoaded.value = true
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = runCatching {
+                ArmyCatalog.fromLines(readDataFile(ArmyDataUpdater.CATALOG_FILE).lineSequence())
+            }.getOrNull()
+            if (loaded != null) {
+                _catalog.value = loaded
+                _dataUpdateState.value = _dataUpdateState.value.copy(currentVersion = loaded.version)
+            }
+        }
+    }
+
+    private fun dataDir(): File =
+        File(app.filesDir, ArmyDataUpdater.DATA_DIR).also { it.mkdirs() }
+
+    private fun readDataFile(fileName: String): String {
+        val local = File(dataDir(), fileName)
+        return if (local.isFile) {
+            local.readText(Charsets.UTF_8)
+        } else {
+            app.assets.open(fileName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+    }
+
+    private fun getOrdersTable(): ArmyOrdersTable {
+        ordersTable?.let { return it }
+        synchronized(this) {
+            ordersTable?.let { return it }
+            val loaded = ArmyOrdersTable.fromLines(
+                readDataFile(ArmyDataUpdater.ORDERS_FILE).lineSequence()
+            )
+            ordersTable = loaded
+            return loaded
         }
     }
 
@@ -297,10 +372,16 @@ class MainViewModel(
         updateState(currentState.copy(groups = updatedGroups))
     }
 
-    fun fullReset() {
+    private fun saveResetSnapshot(state: AppState): Long {
+        val token = ++resetSnapshotToken
+        stateBeforeReset = state
+        return token
+    }
+
+    fun fullReset(): Long? {
+        if (!_isLoaded.value) return null
         val currentState = _uiState.value
-        if (!_isLoaded.value) return
-        stateBeforeFullReset = currentState
+        val token = saveResetSnapshot(currentState)
         val resetGroups = currentState.groups.map { group ->
             group.copy(orders = emptyList())
         }
@@ -314,20 +395,149 @@ class MainViewModel(
                 speedballTokens = AppState.initialSpeedballTokens(),
                 convertedFromRegularIds = emptySet(),
                 lostLieutenantGroupId = null,
-                lostLieutenantOrders = emptyList()
+                lostLieutenantOrders = emptyList(),
+                roster = null
             )
         )
+        return token
     }
 
-    fun undoFullReset() {
-        val previousState = stateBeforeFullReset ?: return
-        stateBeforeFullReset = null
+    /** Декодирует код армии и строит план импорта; null — если код не распознан. */
+    fun decodeArmyCode(code: String): ArmyImportPlan? {
+        return try {
+            val data = ArmyCodeParser.parse(code)
+            val table = getOrdersTable()
+            ArmyImportPlanner.plan(data, sourceCode = code) { member ->
+                table.ordersFor(data.sectorialId, member)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Заменяет приказы импортированной армией. Возвращает токен снимка для «Отменить». */
+    fun importArmy(plan: ArmyImportPlan): Long? {
+        if (!_isLoaded.value) return null
+        val currentState = _uiState.value
+        val token = saveResetSnapshot(currentState)
+        updateState(ArmyImportPlanner.buildState(plan, currentState))
+        rememberSavedArmy(plan)
+        return token
+    }
+
+    private fun rememberSavedArmy(plan: ArmyImportPlan) {
+        val code = plan.sourceCode.trim()
+        if (code.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val saved = SavedArmy(
+            id = now,
+            name = plan.armyName ?: plan.sectorialName.ifBlank { "Army" },
+            code = code,
+            sectorialName = plan.sectorialName,
+            maxPoints = plan.maxPoints,
+            savedAt = now
+        )
+        val updated = listOf(saved) + _savedArmies.value.filterNot { it.code == code }
+        _savedArmies.value = updated
+        persistSavedArmies(updated)
+    }
+
+    fun deleteSavedArmy(id: Long) {
+        val updated = _savedArmies.value.filterNot { it.id == id }
+        _savedArmies.value = updated
+        persistSavedArmies(updated)
+    }
+
+    private fun persistSavedArmies(armies: List<SavedArmy>) {
+        viewModelScope.launch {
+            try {
+                dataStore.edit { preferences ->
+                    preferences[savedArmiesKey] = SavedArmy.listToJson(armies)
+                }
+            } catch (_: Exception) {
+                // ignore persistence errors
+            }
+        }
+    }
+
+    fun changeRosterUnitState(unitId: Int, action: RosterStateAction) {
+        val currentState = _uiState.value
+        val newState = currentState.changeRosterUnitState(unitId, action)
+        if (newState != currentState) updateState(newState)
+    }
+
+    fun checkDataUpdates() {
+        val current = _dataUpdateState.value
+        if (current.isChecking || current.isUpdating) return
+        _dataUpdateState.value = current.copy(isChecking = true, error = false)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ArmyDataUpdater().fetchLatestVersion() }
+            }
+            val latest = result.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            _dataUpdateState.value = _dataUpdateState.value.copy(
+                isChecking = false,
+                error = latest == null,
+                latestVersion = latest ?: _dataUpdateState.value.latestVersion
+            )
+        }
+    }
+
+    fun updateArmyData() {
+        val current = _dataUpdateState.value
+        if (current.isChecking || current.isUpdating) return
+        _dataUpdateState.value = current.copy(isUpdating = true, error = false)
+        viewModelScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bundle = ArmyDataUpdater().downloadBundle(_catalog.value)
+                    val newCatalog = ArmyCatalog.fromLines(bundle.catalogText.lineSequence())
+                    val newOrders = ArmyOrdersTable.fromLines(bundle.ordersText.lineSequence())
+                    Triple(bundle, newCatalog, newOrders)
+                }.getOrNull()
+            }
+            if (prepared == null) {
+                _dataUpdateState.value = _dataUpdateState.value.copy(isUpdating = false, error = true)
+                return@launch
+            }
+            val (bundle, newCatalog, newOrders) = prepared
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = dataDir()
+                    File(dir, ArmyDataUpdater.VERSION_FILE).writeText(bundle.version + "\n")
+                    File(dir, ArmyDataUpdater.CATALOG_FILE).writeText(bundle.catalogText, Charsets.UTF_8)
+                    File(dir, ArmyDataUpdater.ORDERS_FILE).writeText(bundle.ordersText, Charsets.UTF_8)
+                }.isSuccess
+            }
+            if (!written) {
+                _dataUpdateState.value = _dataUpdateState.value.copy(isUpdating = false, error = true)
+                return@launch
+            }
+            ordersTable = newOrders
+            _catalog.value = newCatalog
+            _dataUpdateState.value = _dataUpdateState.value.copy(
+                isUpdating = false,
+                error = false,
+                currentVersion = newCatalog.version.ifBlank { bundle.version },
+                latestVersion = bundle.version
+            )
+        }
+    }
+
+    fun undoReset(token: Long) {
+        if (token != resetSnapshotToken) return
+        val previousState = stateBeforeReset ?: return
+        resetSnapshotToken = 0L
+        stateBeforeReset = null
         // Раскладку оставляем текущей — она не часть партии.
         updateState(previousState.copy(layout = _uiState.value.layout))
     }
 
-    fun clearFullResetUndo() {
-        stateBeforeFullReset = null
+    fun clearResetUndo(token: Long) {
+        if (token == resetSnapshotToken) {
+            resetSnapshotToken = 0L
+            stateBeforeReset = null
+        }
     }
 
     fun setLayout(layout: GroupLayout) {

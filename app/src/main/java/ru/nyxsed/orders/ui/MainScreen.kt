@@ -17,6 +17,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,11 +31,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import ru.nyxsed.orders.R
+import ru.nyxsed.orders.model.ArmyImportPlan
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.OrderGroup
+import ru.nyxsed.orders.ui.components.DataUpdateDialog
 import ru.nyxsed.orders.ui.components.GroupSection
 import ru.nyxsed.orders.ui.components.GroupSectionDefaults
 import ru.nyxsed.orders.ui.components.HelpDialog
+import ru.nyxsed.orders.ui.components.ImportArmyDialog
+import ru.nyxsed.orders.ui.components.MainTabBar
+import ru.nyxsed.orders.ui.components.RosterScreen
+import ru.nyxsed.orders.ui.components.SavedArmiesDialog
 import ru.nyxsed.orders.ui.components.TopHeaderBar
 
 @Composable
@@ -44,11 +51,43 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val isLoaded by viewModel.isLoaded.collectAsState()
+    val catalog by viewModel.catalog.collectAsState()
+    val savedArmies by viewModel.savedArmies.collectAsState()
+    val dataUpdateState by viewModel.dataUpdateState.collectAsState()
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var showSavedDialog by remember { mutableStateOf(false) }
+    var showDataDialog by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val fullResetMessage = stringResource(R.string.full_reset_done)
+    val importDoneMessage = stringResource(R.string.import_done)
     val undoLabel = stringResource(R.string.undo)
+
+    fun showUndoSnackbar(message: String, token: Long) {
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoReset(token)
+            } else {
+                viewModel.clearResetUndo(token)
+            }
+        }
+    }
+
+    fun applyImportPlan(plan: ArmyImportPlan) {
+        val token = viewModel.importArmy(plan)
+        if (token != null) {
+            selectedTab = 1
+            showUndoSnackbar(importDoneMessage, token)
+        }
+    }
 
     // Не показываем экран, пока не загружено сохранённое состояние.
     if (!isLoaded) return
@@ -56,97 +95,146 @@ fun MainScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopHeaderBar(
-                commandTokens = uiState.commandTokens,
-                speedballTokens = uiState.speedballTokens,
-                currentLayout = uiState.layout,
-                isLossOfLt = uiState.isLossOfLt,
-                victoryPoints = uiState.victoryPoints,
-                onResetOrders = { viewModel.resetOrders() },
-                onFullReset = {
-                    viewModel.fullReset()
-                    coroutineScope.launch {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        val result = snackbarHostState.showSnackbar(
-                            message = fullResetMessage,
-                            actionLabel = undoLabel,
-                            duration = SnackbarDuration.Long
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            viewModel.undoFullReset()
-                        } else {
-                            viewModel.clearFullResetUndo()
-                        }
-                    }
-                },
-                onToggleCommandToken = { viewModel.toggleCommandToken(it) },
-                onToggleSpeedballToken = { viewModel.toggleSpeedballToken(it) },
-                onSelectLayout = { viewModel.setLayout(it) },
-                onToggleLossOfLt = { viewModel.toggleLossOfLt() },
-                onChangeVictoryPoints = { viewModel.changeVictoryPoints(it) },
-                onOpenHelp = { showHelpDialog = true }
+        bottomBar = {
+            MainTabBar(
+                selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it }
             )
+        },
+        topBar = {
+            if (selectedTab == 0) {
+                TopHeaderBar(
+                    commandTokens = uiState.commandTokens,
+                    speedballTokens = uiState.speedballTokens,
+                    currentLayout = uiState.layout,
+                    isLossOfLt = uiState.isLossOfLt,
+                    victoryPoints = uiState.victoryPoints,
+                    onResetOrders = { viewModel.resetOrders() },
+                    onFullReset = {
+                        val token = viewModel.fullReset()
+                        if (token != null) showUndoSnackbar(fullResetMessage, token)
+                    },
+                    onToggleCommandToken = { viewModel.toggleCommandToken(it) },
+                    onToggleSpeedballToken = { viewModel.toggleSpeedballToken(it) },
+                    onSelectLayout = { viewModel.setLayout(it) },
+                    onToggleLossOfLt = { viewModel.toggleLossOfLt() },
+                    onChangeVictoryPoints = { viewModel.changeVictoryPoints(it) },
+                    onOpenHelp = { showHelpDialog = true }
+                )
+            }
         }
     ) { innerPadding ->
-        // Высота шапки каждой группы (px), чтобы приказы заняли всё оставшееся место.
-        val headerHeights = remember { mutableStateMapOf<Int, Int>() }
-        val density = LocalDensity.current
+        if (selectedTab == 0) {
+            // Высота шапки каждой группы (px), чтобы приказы заняли всё оставшееся место.
+            val headerHeights = remember { mutableStateMapOf<Int, Int>() }
+            val density = LocalDensity.current
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val itemHeight = with(density) {
-                val height = calculateOrderHeight(
-                    availableHeight = maxHeight,
-                    layout = uiState.layout,
-                    groups = uiState.groups.map { group ->
-                        (headerHeights[group.id] ?: 0).toDp() to group.orders.size
-                    }
-                )
-                // Округляем вниз до целого пикселя: при округлении вверх на 15+ полосах
-                // набегает несколько dp и появляется лишняя прокрутка.
-                height.toPx().toInt().toDp()
-            }
-
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(ScreenPadding),
-                verticalArrangement = Arrangement.spacedBy(GroupSpacing)
+                    .padding(innerPadding)
             ) {
-                val groupContent: @Composable (OrderGroup, Modifier) -> Unit = { group, groupModifier ->
-                    GroupSection(
-                        group = group,
-                        canAddOrder = { type -> uiState.canAddOrder(group.id, type) },
-                        onAddOrder = { type -> viewModel.addOrder(group.id, type) },
-                        onRemoveOrder = { type -> viewModel.removeOrder(group.id, type) },
-                        onToggleOrder = { orderId -> viewModel.toggleOrder(group.id, orderId) },
-                        itemHeight = itemHeight,
-                        onHeaderHeightChanged = { headerHeights[group.id] = it },
-                        modifier = groupModifier
+                val itemHeight = with(density) {
+                    val height = calculateOrderHeight(
+                        availableHeight = maxHeight,
+                        layout = uiState.layout,
+                        groups = uiState.groups.map { group ->
+                            (headerHeights[group.id] ?: 0).toDp() to group.orders.size
+                        }
                     )
+                    // Округляем вниз до целого пикселя: при округлении вверх на 15+ полосах
+                    // набегает несколько dp и появляется лишняя прокрутка.
+                    height.toPx().toInt().toDp()
                 }
 
-                if (uiState.layout == GroupLayout.VERTICAL) {
-                    uiState.groups.forEach { group -> groupContent(group, Modifier) }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(GroupSpacing)
-                    ) {
-                        uiState.groups.forEach { group -> groupContent(group, Modifier.weight(1f)) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(ScreenPadding),
+                    verticalArrangement = Arrangement.spacedBy(GroupSpacing)
+                ) {
+                    val groupContent: @Composable (OrderGroup, Modifier) -> Unit = { group, groupModifier ->
+                        GroupSection(
+                            group = group,
+                            canAddOrder = { type -> uiState.canAddOrder(group.id, type) },
+                            onAddOrder = { type -> viewModel.addOrder(group.id, type) },
+                            onRemoveOrder = { type -> viewModel.removeOrder(group.id, type) },
+                            onToggleOrder = { orderId -> viewModel.toggleOrder(group.id, orderId) },
+                            itemHeight = itemHeight,
+                            onHeaderHeightChanged = { headerHeights[group.id] = it },
+                            modifier = groupModifier
+                        )
+                    }
+
+                    if (uiState.layout == GroupLayout.VERTICAL) {
+                        uiState.groups.forEach { group -> groupContent(group, Modifier) }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(GroupSpacing)
+                        ) {
+                            uiState.groups.forEach { group -> groupContent(group, Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
+        } else {
+            RosterScreen(
+                roster = uiState.roster,
+                catalog = catalog,
+                onUnitAction = { unitId, action -> viewModel.changeRosterUnitState(unitId, action) },
+                onImportClick = { showImportDialog = true },
+                onSavedListsClick = { showSavedDialog = true },
+                onDataClick = { showDataDialog = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
         }
 
         if (showHelpDialog) {
             HelpDialog(
-                onDismiss = { showHelpDialog = false }
+                onDismiss = { showHelpDialog = false },
+                onOpenImport = {
+                    showHelpDialog = false
+                    showImportDialog = true
+                }
+            )
+        }
+
+        if (showImportDialog) {
+            ImportArmyDialog(
+                onDecode = { viewModel.decodeArmyCode(it) },
+                onApply = { plan ->
+                    showImportDialog = false
+                    applyImportPlan(plan)
+                },
+                onDismiss = { showImportDialog = false }
+            )
+        }
+
+        if (showSavedDialog) {
+            SavedArmiesDialog(
+                armies = savedArmies,
+                onSelect = { army ->
+                    val plan = viewModel.decodeArmyCode(army.code)
+                    if (plan != null) {
+                        showSavedDialog = false
+                        applyImportPlan(plan)
+                    }
+                },
+                onDelete = { viewModel.deleteSavedArmy(it) },
+                onDismiss = { showSavedDialog = false }
+            )
+        }
+
+        if (showDataDialog) {
+            DataUpdateDialog(
+                state = dataUpdateState,
+                onCheck = { viewModel.checkDataUpdates() },
+                onUpdate = { viewModel.updateArmyData() },
+                onDismiss = { showDataDialog = false }
             )
         }
     }

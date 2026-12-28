@@ -60,6 +60,7 @@ import ru.nyxsed.orders.R
 import ru.nyxsed.orders.model.CommandToken
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.SpeedballToken
+import ru.nyxsed.orders.ui.rememberTapHaptics
 import ru.nyxsed.orders.ui.theme.OrderColors
 
 @Composable
@@ -80,6 +81,7 @@ fun TopHeaderBar(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val tapHaptics = rememberTapHaptics()
     val coroutineScope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
     val scale = remember { Animatable(1f) }
@@ -118,6 +120,7 @@ fun TopHeaderBar(
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = {
+                                    tapHaptics()
                                     coroutineScope.launch {
                                         rotation.animateTo(
                                             targetValue = rotation.value - 180f,
@@ -217,7 +220,10 @@ fun TopHeaderBar(
                     modifier = Modifier.weight(1f),
                     containerColor = if (isLossOfLt) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
                     borderColor = if (isLossOfLt) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                    onClick = onToggleLossOfLt
+                    onClick = {
+                        tapHaptics()
+                        onToggleLossOfLt()
+                    }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -302,7 +308,10 @@ fun TopHeaderBar(
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(tokenColor)
-                            .clickable { onToggleCommandToken(token.id) },
+                            .clickable {
+                                tapHaptics()
+                                onToggleCommandToken(token.id)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -333,7 +342,10 @@ fun TopHeaderBar(
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(speedballColor)
-                            .clickable { onToggleSpeedballToken(speedball.id) },
+                            .clickable {
+                                tapHaptics()
+                                onToggleSpeedballToken(speedball.id)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -390,6 +402,7 @@ private fun VpButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val tapHaptics = rememberTapHaptics()
     val symbolColor = if (enabled) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val description = stringResource(
         if (text == "+") R.string.victory_points_increase else R.string.victory_points_decrease
@@ -401,7 +414,10 @@ private fun VpButton(
             .background(
                 if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled) {
+                tapHaptics()
+                onClick()
+            }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {

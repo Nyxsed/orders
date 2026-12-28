@@ -1,0 +1,401 @@
+# Generates the offline unit catalog for the app from the official Corvus Belli army API.
+# Also fetches short keyword descriptions from infinitythewiki.com (MediaWiki API).
+# Output: app/src/main/assets/army_catalog.txt and app/src/main/assets/army_data_version.txt
+param(
+    [string]$OutPath = (Join-Path $PSScriptRoot '..\app\src\main\assets\army_catalog.txt'),
+    [string]$VersionPath = (Join-Path $PSScriptRoot '..\app\src\main\assets\army_data_version.txt')
+)
+
+$ErrorActionPreference = 'Stop'
+$headers = @{
+    Origin  = 'https://infinityuniverse.com'
+    Referer = 'https://infinityuniverse.com/'
+}
+
+function Sanitize([string]$value, [int]$maxLength = 0) {
+    if ($null -eq $value) { return '' }
+    $v = $value -replace '[|\r\n]+', ' ' -replace '\s+', ' '
+    $v = $v.Trim()
+    if ($maxLength -gt 0 -and $v.Length -gt $maxLength) {
+        $v = $v.Substring(0, $maxLength - 1).TrimEnd() + '…'
+    }
+    return $v
+}
+
+function Get-WikiTitle([string]$url) {
+    if (-not $url) { return $null }
+    try {
+        $uri = [System.Uri]$url
+        $segment = $uri.AbsolutePath.Trim('/')
+        if (-not $segment) { return $null }
+        $segment = $segment.Substring($segment.LastIndexOf('/') + 1)
+        return [System.Uri]::UnescapeDataString($segment) -replace '_', ' '
+    } catch {
+        return $null
+    }
+}
+
+function Convert-WikiToText([string]$text) {
+    if (-not $text) { return '' }
+    $t = $text
+    $t = [regex]::Replace($t, '(?s)<!--.*?-->', ' ')
+    for ($i = 0; $i -lt 8; $i++) {
+        $next = [regex]::Replace($t, '(?s)\{\{[^{}]*\}\}', ' ')
+        if ($next -eq $t) { break }
+        $t = $next
+    }
+    $t = [regex]::Replace($t, '(?i)\[\[Category:[^\]]*\]\]', ' ')
+    $t = [regex]::Replace($t, '(?i)\[\[File:[^\]]*\]\]', ' ')
+    $t = [regex]::Replace($t, '\[\[[^\]|]+\|([^\]]+)\]\]', '$1')
+    $t = [regex]::Replace($t, '\[\[([^\]]+)\]\]', '$1')
+    $t = [regex]::Replace($t, '\[https?://\S+\s+([^\]]+)\]', '$1')
+    $t = [regex]::Replace($t, '\[https?://\S+\]', ' ')
+    $t = [regex]::Replace($t, '(?m)^\s*==+.*$', ' ')
+    $t = [regex]::Replace($t, '(?m)^\s*\|.*$', ' ')
+    $t = [regex]::Replace($t, "'''''|'''|''", '')
+    $t = [regex]::Replace($t, '<[^>]+>', ' ')
+    $t = [System.Net.WebUtility]::HtmlDecode($t)
+    $t = [regex]::Replace($t, '\s+', ' ').Trim()
+    return $t
+}
+
+function Get-ShortDescription([string]$wikitext) {
+    $clean = Convert-WikiToText $wikitext
+    if (-not $clean) { return '' }
+    if ($clean.Length -le 320) { return $clean }
+    $cut = $clean.Substring(0, 320)
+    $lastSentence = $cut.LastIndexOf('. ')
+    if ($lastSentence -gt 120) { return $cut.Substring(0, $lastSentence + 1) }
+    $lastSpace = $cut.LastIndexOf(' ')
+    if ($lastSpace -gt 80) { return $cut.Substring(0, $lastSpace).TrimEnd() + '…' }
+    return $cut.TrimEnd() + '…'
+}
+
+function Fetch-WikiPages([string[]]$titles) {
+    $result = @{}
+    $unique = @($titles | Where-Object { $_ } | Sort-Object -Unique)
+    for ($i = 0; $i -lt $unique.Count; $i += 20) {
+        $batch = $unique[$i..([Math]::Min($i + 19, $unique.Count - 1))]
+        try {
+            $query = [System.Uri]::EscapeDataString(($batch -join '|'))
+            $url = "https://infinitythewiki.com/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&format=json&titles=$query"
+            $response = Invoke-RestMethod -Uri $url -TimeoutSec 40
+            $pages = @{}
+            foreach ($page in $response.query.pages.PSObject.Properties.Value) {
+                $revisions = $page.PSObject.Properties['revisions']
+                if ($null -eq $revisions -or -not $revisions.Value -or $revisions.Value.Count -eq 0) { continue }
+                $content = $page.revisions[0].slots.main.'*'
+                if ($content) { $pages[$page.title] = $content }
+            }
+            $alias = @{}
+            if ($response.query.PSObject.Properties['normalized'] -and $response.query.normalized) {
+                foreach ($n in $response.query.normalized) { $alias[$n.from] = $n.to }
+            }
+            if ($response.query.PSObject.Properties['redirects'] -and $response.query.redirects) {
+                foreach ($r in $response.query.redirects) { $alias[$r.from] = $r.to }
+            }
+            foreach ($title in $batch) {
+                $resolved = $title
+                for ($j = 0; $j -lt 5; $j++) {
+                    if ($alias.ContainsKey($resolved)) { $resolved = $alias[$resolved] } else { break }
+                }
+                if ($pages.ContainsKey($resolved)) {
+                    $result[$title] = $pages[$resolved]
+                } elseif ($pages.ContainsKey($title)) {
+                    $result[$title] = $pages[$title]
+                }
+            }
+        } catch {
+            Write-Warning "Wiki fetch failed for batch starting '$($batch[0])': $($_.Exception.Message)"
+        }
+    }
+    return $result
+}
+
+$meta = Invoke-RestMethod -Uri 'https://api.corvusbelli.com/army/infinity/en/metadata' -Headers $headers
+$factionIds = $meta.factions.id | Sort-Object -Unique
+
+$types = @{}
+$categories = @{}
+$chars = @{}
+$units = @{}
+$versions = @{}
+
+foreach ($sectorialId in $factionIds) {
+    $data = Invoke-RestMethod -Uri "https://api.corvusbelli.com/army/units/en/$sectorialId" -Headers $headers
+    if ($data.version) { $versions[$sectorialId] = $data.version }
+    foreach ($f in $data.filters.type) { if ($f.id -ne $null) { $types[[int]$f.id] = [string]$f.name } }
+    foreach ($f in $data.filters.category) { if ($f.id -ne $null) { $categories[[int]$f.id] = [string]$f.name } }
+    foreach ($f in $data.filters.chars) { if ($f.id -ne $null) { $chars[[int]$f.id] = @{ name = [string]$f.name; wiki = $f.wiki } } }
+
+    $unitList = @($data.units)
+    if ($data.reinforcements) { $unitList += @($data.reinforcements) }
+
+    foreach ($u in $unitList) {
+        $makeStats = {
+            param($profile)
+            if (-not $profile) { return '' }
+            $move = if ($profile.move -and $profile.move.Count -ge 2) { "$($profile.move[0])-$($profile.move[1])" } else { '-' }
+            $val = { param($x) if ($null -eq $x -or $x -eq -1) { '-' } else { [string]$x } }
+            return "MOV $move · CC $(& $val $profile.cc) · BS $(& $val $profile.bs) · PH $(& $val $profile.ph) · WIP $(& $val $profile.wip) · ARM $(& $val $profile.arm) · BTS $(& $val $profile.bts) · W $(& $val $profile.w)"
+        }
+
+        $addUnit = {
+            param($key, $optionName, $points, $swc, $typeId, $categoryId, $profiles, $option)
+            if ($units.ContainsKey($key)) { return }
+            $primary = $profiles | Select-Object -First 1
+            $skillIds = [System.Collections.Generic.SortedSet[int]]::new()
+            $charIds = [System.Collections.Generic.SortedSet[int]]::new()
+            $equipIds = [System.Collections.Generic.SortedSet[int]]::new()
+            $weaponIds = [System.Collections.Generic.SortedSet[int]]::new()
+
+            foreach ($p in $profiles) {
+                foreach ($s in $p.skills) { if ($s.id -ne $null) { [void]$skillIds.Add([int]$s.id) } }
+                foreach ($c in $p.chars) { if ($c -ne $null) { [void]$charIds.Add([int]$c) } }
+                foreach ($e in $p.equip) { if ($e.id -ne $null) { [void]$equipIds.Add([int]$e.id) } }
+                foreach ($w in $p.weapons) { if ($w.id -ne $null) { [void]$weaponIds.Add([int]$w.id) } }
+            }
+            if ($option) {
+                foreach ($s in $option.skills) { if ($s.id -ne $null) { [void]$skillIds.Add([int]$s.id) } }
+                foreach ($c in $option.chars) { if ($c -ne $null) { [void]$charIds.Add([int]$c) } }
+                foreach ($e in $option.equip) { if ($e.id -ne $null) { [void]$equipIds.Add([int]$e.id) } }
+                foreach ($w in $option.weapons) { if ($w.id -ne $null) { [void]$weaponIds.Add([int]$w.id) } }
+            }
+
+            $stats = & $makeStats $primary
+            $fields = @(
+                (Sanitize $u.name),
+                (Sanitize $optionName),
+                [string]$points,
+                (Sanitize ([string]$swc)),
+                $(if ($typeId -ne $null) { [string]$typeId } else { '' }),
+                $(if ($categoryId -ne $null) { [string]$categoryId } else { '' }),
+                (Sanitize $stats),
+                ($skillIds -join ','),
+                ($charIds -join ','),
+                ($equipIds -join ','),
+                ($weaponIds -join ',')
+            )
+            $units[$key] = $fields -join '|'
+        }
+
+        foreach ($pg in $u.profileGroups) {
+            $profiles = @($pg.profiles)
+            foreach ($o in $pg.options) {
+                if ($null -eq $o) { continue }
+                $key = "$($u.id)-$($pg.id)-$($o.id)"
+                $typeId = if ($profiles.Count -gt 0) { $profiles[0].type } else { $null }
+                & $addUnit $key $o.name $o.points $o.swc $typeId $pg.category $profiles $o
+            }
+        }
+        foreach ($o in $u.options) {
+            if ($null -eq $o) { continue }
+            $key = "$($u.id)-0-$($o.id)"
+            $profiles = @()
+            if ($u.profileGroups.Count -gt 0) { $profiles = @($u.profileGroups[0].profiles) }
+            $typeId = if ($profiles.Count -gt 0) { $profiles[0].type } else { $null }
+            $categoryId = if ($u.profileGroups.Count -gt 0) { $u.profileGroups[0].category } else { $null }
+            & $addUnit $key $o.name $o.points $o.swc $typeId $categoryId $profiles $o
+        }
+    }
+}
+
+# ---------- Weapons ----------
+$ammoById = @{}
+foreach ($a in $meta.ammunitions) { $ammoById[[int]$a.id] = [string]$a.name }
+
+$weaponLines = @()
+foreach ($w in $meta.weapons) {
+    $rangePart = ''
+    if ($w.distance) {
+        $bands = @()
+        foreach ($prop in $w.distance.PSObject.Properties) {
+            $band = $prop.Value
+            if ($null -ne $band -and $null -ne $band.max) { $bands += [pscustomobject]@{ max = [int]$band.max; mod = [string]$band.mod } }
+        }
+        $rangePart = (($bands | Sort-Object max | ForEach-Object { "$($_.max):$($_.mod)" }) -join ';')
+    }
+    $ammoName = if ($null -ne $w.ammunition -and $ammoById.ContainsKey([int]$w.ammunition)) { $ammoById[[int]$w.ammunition] } else { '' }
+    $props = @($w.properties | Where-Object { $_ } | ForEach-Object { Sanitize ([string]$_) })
+    $fields = @(
+        [string]$w.id,
+        (Sanitize ([string]$w.name)),
+        (Sanitize ([string]$w.type)),
+        (Sanitize ([string]$w.burst)),
+        (Sanitize ([string]$w.damage)),
+        (Sanitize ([string]$w.saving)),
+        (Sanitize ([string]$w.savingNum)),
+        (Sanitize $ammoName),
+        (Sanitize ([string]$w.mode)),
+        (Sanitize $rangePart),
+        ($props -join ';')
+    )
+    $weaponLines += ($fields -join '|')
+}
+
+# ---------- Wiki descriptions ----------
+$traitsPage = Fetch-WikiPages @('Traits')
+$traitDescriptions = @{}
+if ($traitsPage.ContainsKey('Traits')) {
+    $traitText = $traitsPage['Traits']
+    $matches = [regex]::Matches($traitText, '(?ms)^===\s*(.*?)\s*===\s*(.*?)(?=^===|\z)')
+    foreach ($m in $matches) {
+        $header = $m.Groups[1].Value.Trim()
+        $body = $m.Groups[2].Value
+        $name = $header
+        if ($name -match '\[\[[^\]|]+\|([^\]]+)\]\]') { $name = $Matches[1] }
+        elseif ($name -match '\[\[([^\]]+)\]\]') { $name = $Matches[1] }
+        $name = (Sanitize $name).ToLowerInvariant()
+        if ($name) { $traitDescriptions[$name] = Get-ShortDescription $body }
+    }
+}
+
+$wikiTitles = @()
+foreach ($s in $meta.skills) { $t = Get-WikiTitle $s.wiki; if ($t) { $wikiTitles += $t } }
+foreach ($e in $meta.equips) { $t = Get-WikiTitle $e.wiki; if ($t) { $wikiTitles += $t } }
+foreach ($a in $meta.ammunitions) { $t = Get-WikiTitle $a.wiki; if ($t) { $wikiTitles += $t } }
+foreach ($c in $chars.Values) { $t = Get-WikiTitle $c.wiki; if ($t) { $wikiTitles += $t } }
+$wikiTitles += 'Traits'
+$wikiPages = Fetch-WikiPages $wikiTitles
+
+$searchTitleCache = @{}
+function Find-WikiTitle([string]$name) {
+    if (-not $name) { return $null }
+    if ($searchTitleCache.ContainsKey($name)) { return $searchTitleCache[$name] }
+    $found = $null
+    try {
+        $query = [System.Uri]::EscapeDataString($name)
+        $url = "https://infinitythewiki.com/api.php?action=query&list=search&srsearch=$query&srlimit=1&format=json"
+        $response = Invoke-RestMethod -Uri $url -TimeoutSec 30
+        if ($response.query -and $response.query.search -and $response.query.search.Count -gt 0) {
+            $found = $response.query.search[0].title
+        }
+    } catch {
+        # ignore search errors, fallback description will be empty
+    }
+    $searchTitleCache[$name] = $found
+    return $found
+}
+
+function Get-KeywordDescription([string]$wiki, [string]$fallbackName) {
+    $title = Get-WikiTitle $wiki
+    if ($title -and $wikiPages.ContainsKey($title)) {
+        $d = Get-ShortDescription $wikiPages[$title]
+        if ($d) { return $d }
+    }
+    $key = (Sanitize $fallbackName).ToLowerInvariant()
+    if ($traitDescriptions.ContainsKey($key)) { return $traitDescriptions[$key] }
+    return ''
+}
+
+# Second pass: search the wiki by name for entries whose metadata has no usable description.
+$missingNames = @()
+foreach ($s in $meta.skills) {
+    if (-not (Get-KeywordDescription $s.wiki $s.name)) { $missingNames += [string]$s.name }
+}
+foreach ($e in $meta.equips) {
+    if (-not (Get-KeywordDescription $e.wiki $e.name)) { $missingNames += [string]$e.name }
+}
+foreach ($a in $meta.ammunitions) {
+    if (-not (Get-KeywordDescription $a.wiki $a.name)) { $missingNames += [string]$a.name }
+}
+foreach ($c in $chars.Values) {
+    if (-not (Get-KeywordDescription $c.wiki $c.name)) { $missingNames += [string]$c.name }
+}
+foreach ($p in ($meta.weapons | ForEach-Object { $_.properties } | Where-Object { $_ } | Sort-Object -Unique)) {
+    $pk = (Sanitize ([string]$p)).ToLowerInvariant()
+    $has = $traitDescriptions.ContainsKey($pk)
+    if (-not $has) {
+        foreach ($tk in $traitDescriptions.Keys) {
+            if ($pk.StartsWith($tk) -or $tk.StartsWith($pk)) { $has = $true; break }
+        }
+    }
+    if (-not $has) { $missingNames += [string]$p }
+}
+$foundSearchTitles = @()
+foreach ($name in ($missingNames | Sort-Object -Unique)) {
+    $t = Find-WikiTitle $name
+    if ($t -and -not $wikiPages.ContainsKey($t)) { $foundSearchTitles += $t }
+}
+if ($foundSearchTitles.Count -gt 0) {
+    $extraPages = Fetch-WikiPages $foundSearchTitles
+    foreach ($kv in $extraPages.GetEnumerator()) { $wikiPages[$kv.Key] = $kv.Value }
+}
+
+function Get-KeywordDescriptionWithSearch([string]$wiki, [string]$name) {
+    $d = Get-KeywordDescription $wiki $name
+    if ($d) { return $d }
+    $t = Find-WikiTitle $name
+    if ($t -and $wikiPages.ContainsKey($t)) { return Get-ShortDescription $wikiPages[$t] }
+    return ''
+}
+
+$skillLines = @()
+foreach ($s in $meta.skills) {
+    $desc = Get-KeywordDescriptionWithSearch $s.wiki $s.name
+    $wiki = if ($s.wiki) { [string]$s.wiki } else { '' }
+    $skillLines += (@([string]$s.id, (Sanitize $s.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+}
+$equipLines = @()
+foreach ($e in $meta.equips) {
+    $desc = Get-KeywordDescriptionWithSearch $e.wiki $e.name
+    $wiki = if ($e.wiki) { [string]$e.wiki } else { '' }
+    $equipLines += (@([string]$e.id, (Sanitize $e.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+}
+$ammoLines = @()
+foreach ($a in $meta.ammunitions) {
+    $desc = Get-KeywordDescriptionWithSearch $a.wiki $a.name
+    $wiki = if ($a.wiki) { [string]$a.wiki } else { '' }
+    $ammoLines += (@([string]$a.id, (Sanitize $a.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+}
+$charLines = @()
+foreach ($id in ($chars.Keys | Sort-Object)) {
+    $c = $chars[$id]
+    $desc = Get-KeywordDescriptionWithSearch $c.wiki $c.name
+    $wiki = if ($c.wiki) { [string]$c.wiki } else { '' }
+    $charLines += (@([string]$id, (Sanitize $c.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+}
+
+$allPropNames = @($meta.weapons | ForEach-Object { $_.properties } | Where-Object { $_ } | Sort-Object -Unique)
+$propLines = @()
+foreach ($p in $allPropNames) {
+    $key = (Sanitize ([string]$p)).ToLowerInvariant()
+    $desc = ''
+    if ($traitDescriptions.ContainsKey($key)) { $desc = $traitDescriptions[$key] }
+    else {
+        # Try a prefix match, e.g. "Disposable (2)" -> "disposable"
+        foreach ($tk in $traitDescriptions.Keys) {
+            if ($key.StartsWith($tk) -or $tk.StartsWith($key)) { $desc = $traitDescriptions[$tk]; break }
+        }
+    }
+    if (-not $desc) { $desc = Get-KeywordDescriptionWithSearch '' ([string]$p) }
+    $propLines += (@((Sanitize ([string]$p)), (Sanitize $desc)) -join '|')
+}
+
+# ---------- Write catalog ----------
+$sb = [System.Text.StringBuilder]::new()
+$version = if ($versions.Count -gt 0) { $versions.Values | Sort-Object | Select-Object -Last 1 } else { '' }
+[void]$sb.AppendLine("# version=$version")
+
+[void]$sb.AppendLine('[types]')
+foreach ($id in ($types.Keys | Sort-Object)) { [void]$sb.AppendLine("$id|$(Sanitize $types[$id])") }
+[void]$sb.AppendLine('[categories]')
+foreach ($id in ($categories.Keys | Sort-Object)) { [void]$sb.AppendLine("$id|$(Sanitize $categories[$id])") }
+[void]$sb.AppendLine('[chars]'); $charLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[skills]'); $skillLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[equips]'); $equipLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[ammo]'); $ammoLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[weapon_props]'); $propLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[weapons]'); $weaponLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[units]')
+foreach ($key in ($units.Keys | Sort-Object)) { [void]$sb.AppendLine("$key|$($units[$key])") }
+
+$outDir = Split-Path -Parent $OutPath
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+[System.IO.File]::WriteAllText($OutPath, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText($VersionPath, "$version`n", [System.Text.UTF8Encoding]::new($false))
+
+$emptyDescriptions = @($skillLines + $equipLines + $ammoLines + $charLines | Where-Object { ($_ -split '\|')[2] -eq '' }).Count
+$emptyPropDescriptions = @($propLines | Where-Object { ($_ -split '\|')[1] -eq '' }).Count
+Write-Host "Wrote catalog: $($units.Count) units, $($weaponLines.Count) weapons, version=$version"
+Write-Host "Keywords without description: skills/equips/ammo/chars=$emptyDescriptions, weapon props=$emptyPropDescriptions"

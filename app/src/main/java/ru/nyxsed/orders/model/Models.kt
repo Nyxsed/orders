@@ -59,7 +59,8 @@ data class AppState(
     val convertedFromRegularIds: Set<Int> = emptySet(),
     /** Лейтенантские приказы, снятые при Loss of LT, и группа, в которой они были. */
     val lostLieutenantGroupId: Int? = null,
-    val lostLieutenantOrders: List<Order> = emptyList()
+    val lostLieutenantOrders: List<Order> = emptyList(),
+    val roster: ArmyRoster? = null
 ) {
     fun canAddOrder(groupId: Int, type: OrderType): Boolean {
         val group = groups.firstOrNull { it.id == groupId } ?: return false
@@ -106,6 +107,7 @@ data class AppState(
 
         lostLieutenantGroupId?.let { json.put("lostLieutenantGroupId", it) }
         json.put("lostLieutenantOrders", ordersToJson(lostLieutenantOrders))
+        roster?.let { json.put("roster", rosterToJson(it)) }
 
         val groupsArray = JSONArray()
         groups.forEach { group ->
@@ -202,6 +204,7 @@ data class AppState(
                     null
                 }
                 val lostLieutenantOrders = ordersFromJson(json.optJSONArray("lostLieutenantOrders"))
+                val roster = json.optJSONObject("roster")?.let { rosterFromJson(it) }
 
                 val groupsArray = json.optJSONArray("groups") ?: JSONArray()
                 val groups = (0 until groupsArray.length()).map { i ->
@@ -222,7 +225,8 @@ data class AppState(
                     speedballTokens = speedballTokens,
                     convertedFromRegularIds = convertedFromRegularIds,
                     lostLieutenantGroupId = lostLieutenantGroupId,
-                    lostLieutenantOrders = lostLieutenantOrders
+                    lostLieutenantOrders = lostLieutenantOrders,
+                    roster = roster
                 )
             } catch (_: Exception) {
                 return null

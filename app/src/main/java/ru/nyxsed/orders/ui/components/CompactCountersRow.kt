@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.model.OrderType
+import ru.nyxsed.orders.ui.rememberTapHaptics
 import ru.nyxsed.orders.ui.theme.OrderColors
 
 @Composable
@@ -107,6 +108,7 @@ private fun CounterButton(
     color: Color,
     onClick: () -> Unit
 ) {
+    val tapHaptics = rememberTapHaptics()
     Box(
         modifier = Modifier
             .size(22.dp)
@@ -114,7 +116,10 @@ private fun CounterButton(
             .background(
                 if (enabled) color else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled) {
+                tapHaptics()
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(

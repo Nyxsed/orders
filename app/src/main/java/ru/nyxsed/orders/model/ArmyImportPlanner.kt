@@ -1,0 +1,104 @@
+package ru.nyxsed.orders.model
+
+data class ArmyImportGroup(
+    val counts: OrderCounts,
+    val orderTypes: List<OrderType>,
+    val units: List<RosterUnit>
+)
+
+data class ArmyImportPlan(
+    val sourceCode: String,
+    val armyName: String?,
+    val sectorialId: Int,
+    val sectorialName: String,
+    val maxPoints: Int,
+    val groups: List<ArmyImportGroup>,
+    /** Troopers missing from the offline orders table (counted as one Regular order each). */
+    val unknownMembers: Int
+) {
+    val totalOrders: Int get() = groups.sumOf { it.orderTypes.size }
+}
+
+object ArmyImportPlanner {
+    /** The app currently has two combat groups; reinforcements are not imported. */
+    const val MAX_GROUPS = 2
+
+    fun plan(
+        data: ArmyCodeData,
+        sourceCode: String = "",
+        lookup: (ArmyMember) -> OrderCounts?
+    ): ArmyImportPlan {
+        val groupsToImport = data.groups
+            .filter { !it.isReinforcement }
+            .take(MAX_GROUPS)
+        if (groupsToImport.isEmpty()) {
+            throw ArmyCodeParseException("Army code has no combat groups to import")
+        }
+
+        var unknownMembers = 0
+        var nextRosterUnitId = 1
+        val groups = groupsToImport.mapIndexed { groupIndex, group ->
+            var counts = OrderCounts()
+            val units = group.members.map { member ->
+                val memberOrders = lookup(member)
+                val orders = if (memberOrders == null) {
+                    unknownMembers++
+                    OrderCounts(regular = 1)
+                } else {
+                    memberOrders
+                }
+                counts += orders
+                RosterUnit(
+                    id = nextRosterUnitId++,
+                    groupIndex = groupIndex,
+                    unitId = member.unitId,
+                    profileGroupId = member.groupId,
+                    optionId = member.optionId,
+                    orders = orders
+                )
+            }
+            ArmyImportGroup(counts = counts, orderTypes = counts.toOrderTypes(), units = units)
+        }
+
+        return ArmyImportPlan(
+            sourceCode = sourceCode.trim(),
+            armyName = data.armyName?.trim()?.takeIf { it.isNotEmpty() },
+            sectorialId = data.sectorialId,
+            sectorialName = data.sectorialName,
+            maxPoints = data.maxPoints,
+            groups = groups,
+            unknownMembers = unknownMembers
+        )
+    }
+
+    /** Replaces orders with an imported army and resets per-game state, keeping layout. */
+    fun buildState(plan: ArmyImportPlan, current: AppState): AppState {
+        var nextId = 1
+        val groups = List(MAX_GROUPS) { index ->
+            val orderTypes = plan.groups.getOrNull(index)?.orderTypes.orEmpty()
+            val orders = orderTypes.map { type ->
+                Order(id = nextId++, type = type, isSpent = false)
+            }
+            OrderGroup(id = index + 1, orders = orders)
+        }
+        val roster = ArmyRoster(
+            armyName = plan.armyName,
+            sectorialId = plan.sectorialId,
+            sectorialName = plan.sectorialName,
+            maxPoints = plan.maxPoints,
+            units = plan.groups.flatMap { it.units }
+        )
+        return current.copy(
+            groups = groups,
+            commandTokens = AppState.initialCommandTokens(),
+            nextOrderId = nextId,
+            isLossOfLt = false,
+            victoryPoints = 0,
+            speedballTokens = AppState.initialSpeedballTokens(),
+            convertedFromRegularIds = emptySet(),
+            lostLieutenantGroupId = null,
+            lostLieutenantOrders = emptyList(),
+            roster = roster
+        )
+    }
+}

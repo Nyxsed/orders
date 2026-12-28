@@ -91,6 +91,12 @@ class ArmyCatalog(
                 name.startsWith("combat jump (")
         }
 
+    fun hasNco(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { skills[it]?.name.equals("NCO", ignoreCase = true) }
+
+    fun hasChainOfCommand(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { skills[it]?.name.equals("Chain of Command", ignoreCase = true) }
+
     companion object {
         fun fromLines(lines: Sequence<String>): ArmyCatalog {
             var version = ""

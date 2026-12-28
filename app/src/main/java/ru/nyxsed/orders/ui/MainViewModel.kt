@@ -441,6 +441,14 @@ class MainViewModel(
                 offTableLookup = { member ->
                     val profile = catalog?.unit(member)
                     profile != null && catalog.hasOffTableDeployment(profile)
+                },
+                ncoLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile != null && catalog.hasNco(profile)
+                },
+                chainOfCommandLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile != null && catalog.hasChainOfCommand(profile)
                 }
             )
         } catch (_: Exception) {

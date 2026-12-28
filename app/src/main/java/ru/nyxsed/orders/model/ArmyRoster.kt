@@ -26,6 +26,8 @@ data class RosterUnit(
     val currentWounds: Int = maxWounds,
     val isOffTableDeployment: Boolean = false,
     val isDeployed: Boolean = false,
+    val hasNco: Boolean = false,
+    val hasChainOfCommand: Boolean = false,
     val isIsolated: Boolean = false,
     val isNwi: Boolean = false,
     val isUnconscious: Boolean = false
@@ -37,9 +39,17 @@ data class RosterUnit(
 
     val isLieutenant: Boolean get() = orders.lieutenant > 0
 
-    val isUnavailable: Boolean get() = !isActive || isIsolated
+    val isOnTable: Boolean get() = isActive && !isIsolated && !isOffTable
+
+    val isUnavailable: Boolean get() = !isActive || isIsolated || isOffTable
 
     val isOffTable: Boolean get() = isOffTableDeployment && !isDeployed
+
+    /** Активный NCO на столе может заменить Lt-приказы на Tactical Orders. */
+    val canUseNco: Boolean get() = hasNco && isOnTable
+
+    /** Chain of Command срабатывает только у активного бойца на столе. */
+    val canUseChainOfCommand: Boolean get() = hasChainOfCommand && isOnTable
 
     fun effectiveOrders(lossOfLt: Boolean = false): OrderCounts {
         if (!isActive) return OrderCounts()
@@ -75,13 +85,35 @@ data class ArmyRoster(
 private fun AppState.applyRosterChange(updatedRoster: ArmyRoster): AppState {
     val oldRoster = roster ?: return this
     val wasLtUnavailable = oldRoster.units.any { it.isLieutenant && it.isUnavailable }
-    val isLtUnavailable = updatedRoster.units.any { it.isLieutenant && it.isUnavailable }
-    val newLossOfLt = when {
-        !wasLtUnavailable && isLtUnavailable -> true
-        wasLtUnavailable && !isLtUnavailable -> false
-        else -> isLossOfLt
+    var currentRoster = updatedRoster
+    var newLossOfLt = isLossOfLt
+    var isLtUnavailable = currentRoster.units.any { it.isLieutenant && it.isUnavailable }
+
+    if (!wasLtUnavailable && isLtUnavailable) {
+        // Chain of Command automatically appoints a new Lieutenant at the LoL check.
+        val chainUnit = currentRoster.units.firstOrNull {
+            it.canUseChainOfCommand && !it.isLieutenant
+        }
+        if (chainUnit != null) {
+            currentRoster = currentRoster.copy(
+                units = currentRoster.units.map { u ->
+                    when {
+                        u.id == chainUnit.id -> u.copy(orders = u.orders.copy(lieutenant = 1))
+                        u.isLieutenant -> u.copy(orders = u.orders.copy(lieutenant = 0))
+                        else -> u
+                    }
+                }
+            )
+            newLossOfLt = false
+            isLtUnavailable = false
+        } else {
+            newLossOfLt = true
+        }
+    } else if (wasLtUnavailable && !isLtUnavailable) {
+        newLossOfLt = false
     }
-    return copy(roster = updatedRoster, isLossOfLt = newLossOfLt).syncRosterOrders()
+
+    return copy(roster = currentRoster, isLossOfLt = newLossOfLt).syncRosterOrders()
 }
 
 /** Applies a roster state change, auto-enables Loss of LT when the Lieutenant is lost and syncs orders. */
@@ -173,12 +205,26 @@ fun AppState.syncRosterOrders(): AppState {
         }
         .toMap()
 
+    // NCO on the table replaces Special Lieutenant Orders with Tactical Orders used by the NCO.
+    val ncoUnit = roster.units.firstOrNull { it.canUseNco }
+    val transferredLtOrders = if (ncoUnit != null) {
+        roster.units.sumOf { it.orders.lieutenant }
+    } else {
+        0
+    }
+
     var nextId = nextOrderId
     val newGroups = List(ArmyImportPlanner.MAX_GROUPS) { groupIndex ->
         val existingGroup = groups.getOrNull(groupIndex)
         val orders = mutableListOf<Order>()
         roster.units.filter { it.groupIndex == groupIndex }.forEach { unit ->
-            val baseTypes = unit.orders.toOrderTypes()
+            val baseTypes = unit.orders.toOrderTypes().toMutableList()
+            if (ncoUnit != null) {
+                baseTypes.removeAll { it == OrderType.LIEUTENANT }
+            }
+            if (unit.id == ncoUnit?.id && transferredLtOrders > 0) {
+                repeat(transferredLtOrders) { baseTypes.add(OrderType.TACTICAL_AWARENESS) }
+            }
             baseTypes.forEachIndexed { slotIndex, baseType ->
                 val existing = existingByKey[unit.id to slotIndex]
                 val id = existing?.id ?: nextId++
@@ -235,6 +281,8 @@ internal fun rosterToJson(roster: ArmyRoster): JSONObject {
         obj.put("currentWounds", unit.currentWounds)
         obj.put("isOffTableDeployment", unit.isOffTableDeployment)
         obj.put("isDeployed", unit.isDeployed)
+        obj.put("hasNco", unit.hasNco)
+        obj.put("hasChainOfCommand", unit.hasChainOfCommand)
         obj.put("isIsolated", unit.isIsolated)
         obj.put("isNwi", unit.isNwi)
         obj.put("isUnconscious", unit.isUnconscious)
@@ -260,6 +308,8 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
             currentWounds = obj.optInt("currentWounds", maxWounds).coerceIn(0, maxWounds),
             isOffTableDeployment = obj.optBoolean("isOffTableDeployment", false),
             isDeployed = obj.optBoolean("isDeployed", false),
+            hasNco = obj.optBoolean("hasNco", false),
+            hasChainOfCommand = obj.optBoolean("hasChainOfCommand", false),
             isIsolated = obj.optBoolean("isIsolated", false),
             isNwi = obj.optBoolean("isNwi", false),
             // Backward compatibility: older versions stored "isDead" separately.

@@ -42,7 +42,7 @@ fun CompactCountersRow(
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         OrderType.entries.forEach { type ->
-            val count = orders.count { it.type == type && !it.isBlocked }
+            val count = orders.count { it.type == type && it.isAvailableForPool }
             val canAdd = manualEditingEnabled && canAddOrder(type)
             val canRemove = manualEditingEnabled && count > 0
 

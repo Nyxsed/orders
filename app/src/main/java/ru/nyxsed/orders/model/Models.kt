@@ -39,7 +39,10 @@ data class Order(
     val isBlocked: Boolean = false,
     /** Hidden Deployment / Airborne Deployment: приказ с особой рамкой. */
     val isSpecialFrame: Boolean = false
-)
+) {
+    /** Доступен ли приказ в счётчиках: заблокированные и off-table «свои» приказы не входят. */
+    val isAvailableForPool: Boolean get() = !isBlocked && !isSpecialFrame
+}
 
 data class OrderGroup(
     val id: Int,

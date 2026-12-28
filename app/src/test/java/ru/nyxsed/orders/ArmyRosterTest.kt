@@ -64,7 +64,7 @@ class ArmyRosterTest {
     }
 
     private fun available(state: AppState, groupIndex: Int, type: OrderType): Int =
-        state.groups[groupIndex].orders.count { it.type == type && !it.isBlocked }
+        state.groups[groupIndex].orders.count { it.type == type && it.isAvailableForPool }
 
     private fun blocked(state: AppState, groupIndex: Int): List<ru.nyxsed.orders.model.Order> =
         state.groups[groupIndex].orders.filter { it.isBlocked }
@@ -252,11 +252,170 @@ class ArmyRosterTest {
         val hiddenUnit = state.roster!!.units.first { it.unitId == 2 }
         assertTrue(state.groups[0].orders.first { it.sourceUnitId == hiddenUnit.id }.isSpecialFrame)
         assertFalse(state.groups[0].orders.first { it.sourceUnitId != hiddenUnit.id }.isSpecialFrame)
+        // Off-table order is its own order and excluded from available pool counters.
+        assertEquals(1, available(state, 0, OrderType.REGULAR))
+        assertFalse(state.groups[0].orders.first { it.sourceUnitId == hiddenUnit.id }.isAvailableForPool)
 
         val deployed = state.changeRosterUnitState(hiddenUnit.id, RosterStateAction.TOGGLE_DEPLOYED)
         assertTrue(deployed.roster!!.units.first { it.unitId == 2 }.isDeployed)
         assertFalse(deployed.groups[0].orders.any { it.isSpecialFrame })
         assertTrue(deployed.groups[0].orders.all { !it.isBlocked && !it.isSpent })
+        assertEquals(2, available(deployed, 0, OrderType.REGULAR))
+    }
+
+    @Test
+    fun hiddenOrAirborneLieutenantStartsInLossOfLtUntilDeployed() {
+        val data = ArmyCodeData(
+            sectorialId = 501,
+            sectorialName = "nomads",
+            armyName = "Hidden Lt",
+            maxPoints = 300,
+            groups = listOf(ArmyCombatGroup(1, false, listOf(member(1), member(2))))
+        )
+        val plan = ArmyImportPlanner.plan(
+            data = data,
+            sourceCode = "code",
+            offTableLookup = { it.unitId == 1 },
+            lookup = { m ->
+                if (m.unitId == 1) OrderCounts(regular = 1, lieutenant = 1)
+                else OrderCounts(regular = 1)
+            }
+        )
+        val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
+        assertTrue(state.isLossOfLt)
+        val lt = state.roster!!.units.first { it.unitId == 1 }
+        assertTrue(lt.isOffTable)
+        assertTrue(state.groups[0].orders.first { it.sourceUnitId == lt.id }.isSpecialFrame)
+
+        val deployed = state.changeRosterUnitState(lt.id, RosterStateAction.TOGGLE_DEPLOYED)
+        assertFalse(deployed.isLossOfLt)
+        val deployedLt = deployed.roster!!.units.first { it.unitId == 1 }
+        assertFalse(deployedLt.isOffTable)
+        assertFalse(deployed.groups[0].orders.any { it.isSpecialFrame })
+        assertEquals(1, available(deployed, 0, OrderType.LIEUTENANT))
+        assertEquals(2, available(deployed, 0, OrderType.REGULAR))
+    }
+
+    @Test
+    fun ncoReplacesLieutenantOrderWithTacticalOrderAndUsesIt() {
+        val data = ArmyCodeData(
+            sectorialId = 501,
+            sectorialName = "nomads",
+            armyName = "NCO test",
+            maxPoints = 300,
+            groups = listOf(
+                ArmyCombatGroup(1, false, listOf(member(1), member(2))),
+                ArmyCombatGroup(2, false, listOf(member(3)))
+            )
+        )
+        val plan = ArmyImportPlanner.plan(
+            data = data,
+            sourceCode = "code",
+            ncoLookup = { it.unitId == 2 },
+            lookup = { m ->
+                when (m.unitId) {
+                    1 -> OrderCounts(regular = 1, lieutenant = 1)
+                    else -> OrderCounts(regular = 1)
+                }
+            }
+        )
+        val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
+        val ltUnit = state.roster!!.units.first { it.unitId == 1 }
+        val ncoUnit = state.roster!!.units.first { it.unitId == 2 }
+        assertTrue(ncoUnit.hasNco)
+        // Lt keeps its Regular order but loses the blue Lt order; NCO gets a purple Tactical order instead.
+        assertEquals(0, available(state, 0, OrderType.LIEUTENANT))
+        assertEquals(2, available(state, 0, OrderType.REGULAR))
+        assertEquals(1, available(state, 0, OrderType.TACTICAL_AWARENESS))
+        val tactical = state.groups[0].orders.first { it.type == OrderType.TACTICAL_AWARENESS }
+        assertEquals(ncoUnit.id, tactical.sourceUnitId)
+        assertEquals(1, state.groups[1].orders.size)
+
+        // Isolated NCO cannot use/replace Lt orders -> Lt order returns.
+        val isolatedNco = state.changeRosterUnitState(ncoUnit.id, RosterStateAction.TOGGLE_ISOLATED)
+        assertEquals(0, available(isolatedNco, 0, OrderType.TACTICAL_AWARENESS))
+        assertEquals(1, available(isolatedNco, 0, OrderType.LIEUTENANT))
+        assertEquals(ltUnit.id, isolatedNco.groups[0].orders.first { it.type == OrderType.LIEUTENANT }.sourceUnitId)
+
+        // Clearing NCO restores the transfer.
+        val restored = isolatedNco.changeRosterUnitState(ncoUnit.id, RosterStateAction.CLEAR)
+        assertEquals(0, available(restored, 0, OrderType.LIEUTENANT))
+        assertEquals(1, available(restored, 0, OrderType.TACTICAL_AWARENESS))
+    }
+
+    @Test
+    fun chainOfCommandAutoAppointsNewLieutenantWhenOldLtIsLost() {
+        val data = ArmyCodeData(
+            sectorialId = 501,
+            sectorialName = "nomads",
+            armyName = "CoC test",
+            maxPoints = 300,
+            groups = listOf(
+                ArmyCombatGroup(1, false, listOf(member(1), member(2))),
+                ArmyCombatGroup(2, false, listOf(member(3)))
+            )
+        )
+        val plan = ArmyImportPlanner.plan(
+            data = data,
+            sourceCode = "code",
+            chainOfCommandLookup = { it.unitId == 2 },
+            lookup = { m ->
+                when (m.unitId) {
+                    1 -> OrderCounts(regular = 1, lieutenant = 1)
+                    else -> OrderCounts(regular = 1)
+                }
+            }
+        )
+        val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
+        val oldLt = state.roster!!.units.first { it.unitId == 1 }
+        val cocUnit = state.roster!!.units.first { it.unitId == 2 }
+        assertTrue(cocUnit.hasChainOfCommand)
+
+        val down = state.changeRosterUnitState(oldLt.id, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        assertFalse(down.isLossOfLt)
+        val newLt = down.roster!!.units.first { it.id == cocUnit.id }
+        val oldLtAfter = down.roster!!.units.first { it.id == oldLt.id }
+        assertTrue(newLt.isLieutenant)
+        assertFalse(oldLtAfter.isLieutenant)
+        assertEquals(1, available(down, 0, OrderType.LIEUTENANT))
+        assertEquals(newLt.id, down.groups[0].orders.first { it.type == OrderType.LIEUTENANT }.sourceUnitId)
+        // Other regular orders did not become Irregular because LoL was avoided.
+        assertEquals(0, available(down, 1, OrderType.IRREGULAR))
+        assertEquals(1, available(down, 1, OrderType.REGULAR))
+        assertTrue(blocked(down, 0).all { it.sourceUnitId == oldLt.id })
+    }
+
+    @Test
+    fun chainOfCommandDoesNotTriggerWhileUnavailable() {
+        val data = ArmyCodeData(
+            sectorialId = 501,
+            sectorialName = "nomads",
+            armyName = "CoC isolated",
+            maxPoints = 300,
+            groups = listOf(
+                ArmyCombatGroup(1, false, listOf(member(1), member(2))),
+                ArmyCombatGroup(2, false, listOf(member(3)))
+            )
+        )
+        val plan = ArmyImportPlanner.plan(
+            data = data,
+            sourceCode = "code",
+            chainOfCommandLookup = { it.unitId == 2 },
+            lookup = { m ->
+                if (m.unitId == 1) OrderCounts(regular = 1, lieutenant = 1)
+                else OrderCounts(regular = 1)
+            }
+        )
+        val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
+        val isolated = state.changeRosterUnitState(2, RosterStateAction.TOGGLE_ISOLATED)
+        assertFalse(isolated.isLossOfLt)
+        val down = isolated.changeRosterUnitState(1, RosterStateAction.TOGGLE_UNCONSCIOUS)
+        assertTrue(down.isLossOfLt)
+        assertFalse(down.roster!!.units.first { it.unitId == 2 }.isLieutenant)
+        assertEquals(0, available(down, 0, OrderType.LIEUTENANT))
+        // Group 2 Regular becomes Irregular under Loss of LT.
+        assertEquals(0, available(down, 1, OrderType.REGULAR))
+        assertEquals(1, available(down, 1, OrderType.IRREGULAR))
     }
 
     @Test

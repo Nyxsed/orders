@@ -28,6 +28,8 @@ object ArmyImportPlanner {
         sourceCode: String = "",
         woundsLookup: (ArmyMember) -> Int = { 1 },
         offTableLookup: (ArmyMember) -> Boolean = { false },
+        ncoLookup: (ArmyMember) -> Boolean = { false },
+        chainOfCommandLookup: (ArmyMember) -> Boolean = { false },
         lookup: (ArmyMember) -> OrderCounts?
     ): ArmyImportPlan {
         val groupsToImport = data.groups
@@ -60,7 +62,9 @@ object ArmyImportPlanner {
                     orders = orders,
                     maxWounds = maxWounds,
                     currentWounds = maxWounds,
-                    isOffTableDeployment = offTableLookup(member)
+                    isOffTableDeployment = offTableLookup(member),
+                    hasNco = ncoLookup(member),
+                    hasChainOfCommand = chainOfCommandLookup(member)
                 )
             }
             ArmyImportGroup(counts = counts, orderTypes = counts.toOrderTypes(), units = units)
@@ -89,11 +93,12 @@ object ArmyImportPlanner {
             maxPoints = plan.maxPoints,
             units = plan.groups.flatMap { it.units }
         )
+        val initialLossOfLt = roster.units.any { it.isLieutenant && it.isUnavailable }
         return current.copy(
             groups = groups,
             commandTokens = AppState.initialCommandTokens(),
             nextOrderId = 1,
-            isLossOfLt = false,
+            isLossOfLt = initialLossOfLt,
             victoryPoints = 0,
             speedballTokens = AppState.initialSpeedballTokens(),
             convertedFromRegularIds = emptySet(),

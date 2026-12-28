@@ -75,7 +75,15 @@ fun DataUpdateDialog(
                         color = MaterialTheme.colorScheme.primary
                     )
                     state.isUpdating -> Text(
-                        text = stringResource(R.string.data_update_updating),
+                        text = if (state.progressTotal > 0) {
+                            stringResource(
+                                R.string.data_update_progress,
+                                state.progressLoaded,
+                                state.progressTotal
+                            )
+                        } else {
+                            stringResource(R.string.data_update_updating)
+                        },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.primary
                     )

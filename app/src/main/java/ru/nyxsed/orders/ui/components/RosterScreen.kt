@@ -60,6 +60,7 @@ fun RosterScreen(
     roster: ArmyRoster?,
     catalog: ArmyCatalog?,
     onUnitAction: (Int, RosterStateAction) -> Unit,
+    onWoundsChange: (Int, Int) -> Unit,
     onImportClick: () -> Unit,
     onSavedListsClick: () -> Unit,
     onDataClick: () -> Unit,
@@ -175,6 +176,7 @@ fun RosterScreen(
                                     unit = unit,
                                     catalog = catalog,
                                     onAction = { action -> onUnitAction(unit.id, action) },
+                                    onWoundsDelta = { delta -> onWoundsChange(unit.id, delta) },
                                     onKeywordClick = { selectedKeyword = it },
                                     onWeaponClick = { selectedWeapon = it }
                                 )
@@ -223,10 +225,12 @@ private fun RosterUnitCard(
     unit: RosterUnit,
     catalog: ArmyCatalog,
     onAction: (RosterStateAction) -> Unit,
+    onWoundsDelta: (Int) -> Unit,
     onKeywordClick: (KeywordEntry) -> Unit,
     onWeaponClick: (WeaponProfile) -> Unit
 ) {
     val profile = catalog.unit(unit.member)
+    val pointsLabel = stringResource(R.string.roster_points_short)
     val inactive = !unit.isActive
     val borderColor = when {
         unit.isDead -> MaterialTheme.colorScheme.error
@@ -281,13 +285,24 @@ private fun RosterUnitCard(
                 }
                 if (profile != null) {
                     Text(
-                        text = "${profile.points} ${stringResource(R.string.roster_points_short)}",
+                        text = buildString {
+                            append(profile.points)
+                            append(' ')
+                            append(pointsLabel)
+                            if (profile.swc.isNotBlank() && profile.swc != "0") {
+                                append(" · SWC ")
+                                append(profile.swc)
+                            }
+                        },
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                 }
             }
 
+            if (profile != null && catalog.hasOffTableDeployment(profile)) {
+                StatusBadge(stringResource(R.string.roster_state_offtable), MaterialTheme.colorScheme.primary)
+            }
             if (unit.isDead) StatusBadge(stringResource(R.string.roster_state_dead), MaterialTheme.colorScheme.error)
             if (unit.isUnconscious) StatusBadge(stringResource(R.string.roster_state_unconscious), MaterialTheme.colorScheme.tertiary)
             if (unit.isIsolated) StatusBadge(stringResource(R.string.roster_state_isolated), OrderColors.IrregularThumb)
@@ -299,6 +314,36 @@ private fun RosterUnitCard(
                         text = profile.stats,
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.roster_wounds_label,
+                            unit.currentWounds,
+                            unit.maxWounds
+                        ),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (unit.currentWounds == 0) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    StateButton(
+                        text = "−",
+                        active = false,
+                        onClick = { onWoundsDelta(-1) }
+                    )
+                    StateButton(
+                        text = "+",
+                        active = false,
+                        onClick = { onWoundsDelta(1) }
                     )
                 }
 
@@ -328,22 +373,39 @@ private fun RosterUnitCard(
                                 shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "⚔ ${weapon.name}",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "B${weapon.burst} · DMG ${weapon.damage}",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "⚔ ${weapon.name}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append("B${weapon.burst} · DMG ${weapon.damage}")
+                                                    if (weapon.saving.isNotBlank()) {
+                                                        append(" · ${weapon.saving}")
+                                                        if (weapon.savingNum.isNotBlank()) append(" (${weapon.savingNum})")
+                                                    }
+                                                    if (weapon.ammo.isNotBlank()) append(" · ${weapon.ammo}")
+                                                },
+                                                fontSize = 9.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = "›",
+                                            fontSize = 16.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                             }
                         }
                     }

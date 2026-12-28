@@ -162,6 +162,7 @@ fun MainScreen(
                             onRemoveOrder = { type -> viewModel.removeOrder(group.id, type) },
                             onToggleOrder = { orderId -> viewModel.toggleOrder(group.id, orderId) },
                             itemHeight = itemHeight,
+                            manualEditingEnabled = uiState.roster == null,
                             onHeaderHeightChanged = { headerHeights[group.id] = it },
                             modifier = groupModifier
                         )
@@ -184,6 +185,7 @@ fun MainScreen(
                 roster = uiState.roster,
                 catalog = catalog,
                 onUnitAction = { unitId, action -> viewModel.changeRosterUnitState(unitId, action) },
+                onWoundsChange = { unitId, delta -> viewModel.changeRosterWounds(unitId, delta) },
                 onImportClick = { showImportDialog = true },
                 onSavedListsClick = { showSavedDialog = true },
                 onDataClick = { showDataDialog = true },

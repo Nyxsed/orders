@@ -180,6 +180,8 @@
     <string name="roster_group_title">Group %1$d — models: %2$d</string>
     <string name="roster_unknown_unit">Unit #%1$d</string>
     <string name="roster_points_short">pts</string>
+    <string name="roster_wounds_label">Wounds: %1$d / %2$d</string>
+    <string name="roster_state_offtable">HIDDEN / AIRBORNE</string>
     <string name="roster_unknown_unit_hint">This unit is missing from the local unit catalog. Update unit data or regenerate it.</string>
     <string name="roster_state_dead">DEAD</string>
     <string name="roster_state_unconscious">UNCONSCIOUS</string>
@@ -203,6 +205,7 @@
     <string name="data_update_latest">Latest version: %1$s</string>
     <string name="data_update_checking">Checking for updates…</string>
     <string name="data_update_updating">Downloading catalog…</string>
+    <string name="data_update_progress">Downloading catalog… %1$d / %2$d</string>
     <string name="data_update_error">Could not download data. Check your internet connection.</string>
     <string name="data_update_available">Update available</string>
     <string name="data_update_actual">Unit data is up to date</string>

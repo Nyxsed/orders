@@ -19,6 +19,9 @@ data class RosterUnit(
     val profileGroupId: Int,
     val optionId: Int,
     val orders: OrderCounts,
+    val maxWounds: Int = 1,
+    val currentWounds: Int = maxWounds,
+    val isOffTableDeployment: Boolean = false,
     val isIsolated: Boolean = false,
     val isNwi: Boolean = false,
     val isUnconscious: Boolean = false,
@@ -28,10 +31,14 @@ data class RosterUnit(
 
     val isActive: Boolean get() = !isDead && !isUnconscious
 
-    fun effectiveOrders(): OrderCounts {
+    val isLieutenant: Boolean get() = orders.lieutenant > 0
+
+    val isUnavailable: Boolean get() = !isActive || isIsolated
+
+    fun effectiveOrders(lossOfLt: Boolean = false): OrderCounts {
         if (!isActive) return OrderCounts()
-        // Isolated: the trooper's Regular Order becomes an Irregular Order (yellow).
-        return if (isIsolated && orders.regular > 0) {
+        // Isolated and Loss of Lieutenant make Regular Orders Irregular (yellow).
+        return if ((isIsolated || lossOfLt) && orders.regular > 0) {
             orders.copy(
                 regular = 0,
                 irregular = orders.irregular + orders.regular
@@ -59,52 +66,98 @@ data class ArmyRoster(
     val units: List<RosterUnit>
 )
 
-/** Applies a roster state change and adjusts the orders in that combat group. */
+/** Applies a roster state change, auto-enables Loss of LT when the Lieutenant is lost and syncs orders. */
 fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppState {
     val roster = roster ?: return this
     val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
     val updated = unit.apply(action)
     if (updated == unit) return this
 
-    val delta = updated.effectiveOrders() - unit.effectiveOrders()
-    val withOrders = applyOrderDelta(this, unit.groupIndex, delta)
-    return withOrders.copy(
+    val wasLtUnavailable = roster.units.any { it.isLieutenant && it.isUnavailable }
+    val updatedRoster = roster.copy(
+        units = roster.units.map { if (it.id == unitId) updated else it }
+    )
+    val isLtUnavailable = updatedRoster.units.any { it.isLieutenant && it.isUnavailable }
+    val newLossOfLt = when {
+        !wasLtUnavailable && isLtUnavailable -> true
+        wasLtUnavailable && !isLtUnavailable -> false
+        else -> isLossOfLt
+    }
+    return copy(roster = updatedRoster, isLossOfLt = newLossOfLt).syncRosterOrders()
+}
+
+fun AppState.changeRosterWounds(unitId: Int, delta: Int): AppState {
+    val roster = roster ?: return this
+    val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
+    val max = unit.maxWounds.coerceAtLeast(1)
+    val newWounds = (unit.currentWounds + delta).coerceIn(0, max)
+    if (newWounds == unit.currentWounds) return this
+    return copy(
         roster = roster.copy(
-            units = roster.units.map { if (it.id == unitId) updated else it }
+            units = roster.units.map {
+                if (it.id == unitId) it.copy(currentWounds = newWounds) else it
+            }
         )
     )
 }
 
-private fun applyOrderDelta(state: AppState, groupIndex: Int, delta: OrderCounts): AppState {
-    if (delta.isZero()) return state
-    val group = state.groups.getOrNull(groupIndex) ?: return state
-    val orders = group.orders.toMutableList()
-    var nextId = state.nextOrderId
+/**
+ * Rebuilds order lists from the loaded roster, preserving spent state by (unitId, slotIndex):
+ * - dead / unconscious troopers keep their orders as blocked grey spent slots;
+ * - Isolated troopers and Loss of Lieutenant turn Regular orders into Irregular (yellow);
+ * - Hidden Deployment / Parachutist / Combat Jump orders get a special frame;
+ * - manual extra orders are not preserved while a roster is active.
+ */
+fun AppState.syncRosterOrders(): AppState {
+    val roster = roster ?: return this
+    val existingByKey = groups
+        .flatMap { it.orders }
+        .mapNotNull { order ->
+            val unitId = order.sourceUnitId ?: return@mapNotNull null
+            (unitId to order.slotIndex) to order
+        }
+        .toMap()
 
-    fun applyType(type: OrderType, count: Int) {
-        if (count > 0) {
-            repeat(count) {
-                orders.add(Order(id = nextId++, type = type, isSpent = false))
-            }
-        } else if (count < 0) {
-            repeat(-count) {
-                val unspentIndex = orders.indexOfLast { it.type == type && !it.isSpent }
-                val index = if (unspentIndex >= 0) unspentIndex else orders.indexOfLast { it.type == type }
-                if (index >= 0) orders.removeAt(index)
+    var nextId = nextOrderId
+    val newGroups = List(ArmyImportPlanner.MAX_GROUPS) { groupIndex ->
+        val existingGroup = groups.getOrNull(groupIndex)
+        val orders = mutableListOf<Order>()
+        roster.units.filter { it.groupIndex == groupIndex }.forEach { unit ->
+            val baseTypes = unit.orders.toOrderTypes()
+            baseTypes.forEachIndexed { slotIndex, baseType ->
+                val existing = existingByKey[unit.id to slotIndex]
+                val id = existing?.id ?: nextId++
+                val blocked = !unit.isActive
+                val type = if (!blocked && baseType == OrderType.REGULAR &&
+                    (unit.isIsolated || isLossOfLt)
+                ) {
+                    OrderType.IRREGULAR
+                } else {
+                    baseType
+                }
+                val spent = when {
+                    blocked -> true
+                    existing == null -> false
+                    existing.isBlocked -> false
+                    else -> existing.isSpent
+                }
+                orders.add(
+                    Order(
+                        id = id,
+                        type = type,
+                        isSpent = spent,
+                        sourceUnitId = unit.id,
+                        slotIndex = slotIndex,
+                        isBlocked = blocked,
+                        isSpecialFrame = unit.isOffTableDeployment
+                    )
+                )
             }
         }
+        (existingGroup ?: OrderGroup(id = groupIndex + 1)).copy(orders = orders)
     }
 
-    applyType(OrderType.REGULAR, delta.regular)
-    applyType(OrderType.IRREGULAR, delta.irregular)
-    applyType(OrderType.IMPETUOUS, delta.impetuous)
-    applyType(OrderType.TACTICAL_AWARENESS, delta.tactical)
-    applyType(OrderType.LIEUTENANT, delta.lieutenant)
-
-    val groups = state.groups.mapIndexed { index, g ->
-        if (index == groupIndex) g.copy(orders = orders.toList()) else g
-    }
-    return state.copy(groups = groups, nextOrderId = nextId)
+    return copy(groups = newGroups, nextOrderId = nextId)
 }
 
 internal fun rosterToJson(roster: ArmyRoster): JSONObject {
@@ -123,6 +176,9 @@ internal fun rosterToJson(roster: ArmyRoster): JSONObject {
         obj.put("profileGroupId", unit.profileGroupId)
         obj.put("optionId", unit.optionId)
         obj.put("orders", countsToJson(unit.orders))
+        obj.put("maxWounds", unit.maxWounds)
+        obj.put("currentWounds", unit.currentWounds)
+        obj.put("isOffTableDeployment", unit.isOffTableDeployment)
         obj.put("isIsolated", unit.isIsolated)
         obj.put("isNwi", unit.isNwi)
         obj.put("isUnconscious", unit.isUnconscious)
@@ -137,6 +193,7 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
     val unitsArray = json.optJSONArray("units") ?: JSONArray()
     val units = (0 until unitsArray.length()).map { i ->
         val obj = unitsArray.getJSONObject(i)
+        val maxWounds = obj.optInt("maxWounds", 1).coerceAtLeast(1)
         RosterUnit(
             id = obj.optInt("id", i + 1),
             groupIndex = obj.optInt("groupIndex", 0),
@@ -144,6 +201,9 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
             profileGroupId = obj.optInt("profileGroupId", 0),
             optionId = obj.optInt("optionId", 0),
             orders = countsFromJson(obj.optJSONObject("orders")),
+            maxWounds = maxWounds,
+            currentWounds = obj.optInt("currentWounds", maxWounds).coerceIn(0, maxWounds),
+            isOffTableDeployment = obj.optBoolean("isOffTableDeployment", false),
             isIsolated = obj.optBoolean("isIsolated", false),
             isNwi = obj.optBoolean("isNwi", false),
             isUnconscious = obj.optBoolean("isUnconscious", false),

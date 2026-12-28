@@ -26,6 +26,8 @@ object ArmyImportPlanner {
     fun plan(
         data: ArmyCodeData,
         sourceCode: String = "",
+        woundsLookup: (ArmyMember) -> Int = { 1 },
+        offTableLookup: (ArmyMember) -> Boolean = { false },
         lookup: (ArmyMember) -> OrderCounts?
     ): ArmyImportPlan {
         val groupsToImport = data.groups
@@ -48,13 +50,17 @@ object ArmyImportPlanner {
                     memberOrders
                 }
                 counts += orders
+                val maxWounds = woundsLookup(member).coerceAtLeast(1)
                 RosterUnit(
                     id = nextRosterUnitId++,
                     groupIndex = groupIndex,
                     unitId = member.unitId,
                     profileGroupId = member.groupId,
                     optionId = member.optionId,
-                    orders = orders
+                    orders = orders,
+                    maxWounds = maxWounds,
+                    currentWounds = maxWounds,
+                    isOffTableDeployment = offTableLookup(member)
                 )
             }
             ArmyImportGroup(counts = counts, orderTypes = counts.toOrderTypes(), units = units)
@@ -73,13 +79,8 @@ object ArmyImportPlanner {
 
     /** Replaces orders with an imported army and resets per-game state, keeping layout. */
     fun buildState(plan: ArmyImportPlan, current: AppState): AppState {
-        var nextId = 1
         val groups = List(MAX_GROUPS) { index ->
-            val orderTypes = plan.groups.getOrNull(index)?.orderTypes.orEmpty()
-            val orders = orderTypes.map { type ->
-                Order(id = nextId++, type = type, isSpent = false)
-            }
-            OrderGroup(id = index + 1, orders = orders)
+            OrderGroup(id = index + 1, orders = emptyList())
         }
         val roster = ArmyRoster(
             armyName = plan.armyName,
@@ -91,7 +92,7 @@ object ArmyImportPlanner {
         return current.copy(
             groups = groups,
             commandTokens = AppState.initialCommandTokens(),
-            nextOrderId = nextId,
+            nextOrderId = 1,
             isLossOfLt = false,
             victoryPoints = 0,
             speedballTokens = AppState.initialSpeedballTokens(),
@@ -99,6 +100,6 @@ object ArmyImportPlanner {
             lostLieutenantGroupId = null,
             lostLieutenantOrders = emptyList(),
             roster = roster
-        )
+        ).syncRosterOrders()
     }
 }

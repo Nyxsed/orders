@@ -32,6 +32,7 @@ fun CompactCountersRow(
     canAddOrder: (OrderType) -> Boolean,
     onAddOrder: (OrderType) -> Unit,
     onRemoveOrder: (OrderType) -> Unit,
+    manualEditingEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     FlowRow(
@@ -41,9 +42,9 @@ fun CompactCountersRow(
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         OrderType.entries.forEach { type ->
-            val count = orders.count { it.type == type }
-            val canAdd = canAddOrder(type)
-            val canRemove = count > 0
+            val count = orders.count { it.type == type && !it.isBlocked }
+            val canAdd = manualEditingEnabled && canAddOrder(type)
+            val canRemove = manualEditingEnabled && count > 0
 
             CompactCounterItem(
                 type = type,

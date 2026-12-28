@@ -181,6 +181,8 @@
     <string name="roster_group_title">Группа %1$d — моделей: %2$d</string>
     <string name="roster_unknown_unit">Юнит #%1$d</string>
     <string name="roster_points_short">очк.</string>
+    <string name="roster_wounds_label">Раны: %1$d / %2$d</string>
+    <string name="roster_state_offtable">HIDDEN / ДЕСАНТ</string>
     <string name="roster_unknown_unit_hint">Этого юнита нет в локальном справочнике. Обновите данные или перегенерируйте справочник.</string>
     <string name="roster_state_dead">МЁРТВ</string>
     <string name="roster_state_unconscious">БЕЗ СОЗНАНИЯ</string>
@@ -204,6 +206,7 @@
     <string name="data_update_latest">Последняя версия: %1$s</string>
     <string name="data_update_checking">Проверка обновлений…</string>
     <string name="data_update_updating">Загрузка справочника…</string>
+    <string name="data_update_progress">Загрузка справочника… %1$d / %2$d</string>
     <string name="data_update_error">Не удалось загрузить данные. Проверьте подключение к интернету.</string>
     <string name="data_update_available">Доступно обновление</string>
     <string name="data_update_actual">Данные юнитов актуальны</string>

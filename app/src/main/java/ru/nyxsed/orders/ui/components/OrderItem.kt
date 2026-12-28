@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,19 +46,26 @@ fun OrderItem(
     val typeColor = OrderColors.getThumbColor(order.type)
     val spentTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val spentThumb = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+    val blocked = order.isBlocked
+    val greyed = order.isSpent || blocked
+    val frameColor = if (blocked) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
 
     val trackColor by animateColorAsState(
-        targetValue = if (order.isSpent) spentTrack else typeColor.copy(alpha = 0.35f),
+        targetValue = if (greyed) spentTrack else typeColor.copy(alpha = 0.35f),
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "track_color"
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (order.isSpent) spentThumb else typeColor,
+        targetValue = if (greyed) spentThumb else typeColor,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "thumb_color"
     )
     val progress by animateFloatAsState(
-        targetValue = if (order.isSpent) 1f else 0f,
+        targetValue = if (greyed) 1f else 0f,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "thumb_position"
     )
@@ -71,7 +79,24 @@ fun OrderItem(
             .height(height)
             .clip(RoundedCornerShape(height / 2))
             .background(trackColor)
-            .clickable {
+            .then(
+                if (order.isSpecialFrame) {
+                    Modifier.border(
+                        width = 2.dp,
+                        color = frameColor,
+                        shape = RoundedCornerShape(height / 2)
+                    )
+                } else if (blocked) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = frameColor,
+                        shape = RoundedCornerShape(height / 2)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(enabled = !blocked) {
                 tapHaptics()
                 onToggle()
             }

@@ -30,6 +30,7 @@ fun GroupSection(
     onToggleOrder: (Int) -> Unit,
     modifier: Modifier = Modifier,
     itemHeight: Dp = 48.dp,
+    manualEditingEnabled: Boolean = true,
     onHeaderHeightChanged: (Int) -> Unit = {}
 ) {
     Surface(
@@ -53,7 +54,8 @@ fun GroupSection(
                     orders = group.orders,
                     canAddOrder = canAddOrder,
                     onAddOrder = onAddOrder,
-                    onRemoveOrder = onRemoveOrder
+                    onRemoveOrder = onRemoveOrder,
+                    manualEditingEnabled = manualEditingEnabled
                 )
                 if (group.orders.isEmpty()) {
                     Text(

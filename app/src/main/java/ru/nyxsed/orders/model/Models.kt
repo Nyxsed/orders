@@ -30,7 +30,15 @@ enum class OrderType(
 data class Order(
     val id: Int,
     val type: OrderType,
-    val isSpent: Boolean = false
+    val isSpent: Boolean = false,
+    /** Идентификатор бойца ростера, которому принадлежит приказ (если ростер загружен). */
+    val sourceUnitId: Int? = null,
+    /** Номер приказа внутри набора приказов бойца — для сохранения состояния при синхронизации. */
+    val slotIndex: Int = 0,
+    /** Приказ недоступен (боец мёртв/без сознания): серый и не нажимается. */
+    val isBlocked: Boolean = false,
+    /** Hidden Deployment / Airborne Deployment: приказ с особой рамкой. */
+    val isSpecialFrame: Boolean = false
 )
 
 data class OrderGroup(
@@ -148,6 +156,10 @@ data class AppState(
                 orderObj.put("id", order.id)
                 orderObj.put("type", order.type.ordinal)
                 orderObj.put("isSpent", order.isSpent)
+                order.sourceUnitId?.let { orderObj.put("sourceUnitId", it) }
+                orderObj.put("slotIndex", order.slotIndex)
+                orderObj.put("isBlocked", order.isBlocked)
+                orderObj.put("isSpecialFrame", order.isSpecialFrame)
                 ordersArray.put(orderObj)
             }
             return ordersArray
@@ -161,7 +173,15 @@ data class AppState(
                 Order(
                     id = orderObj.optInt("id", j + 1),
                     type = OrderType.entries.getOrElse(typeOrdinal) { OrderType.REGULAR },
-                    isSpent = orderObj.optBoolean("isSpent", false)
+                    isSpent = orderObj.optBoolean("isSpent", false),
+                    sourceUnitId = if (orderObj.has("sourceUnitId") && !orderObj.isNull("sourceUnitId")) {
+                        orderObj.optInt("sourceUnitId")
+                    } else {
+                        null
+                    },
+                    slotIndex = orderObj.optInt("slotIndex", 0),
+                    isBlocked = orderObj.optBoolean("isBlocked", false),
+                    isSpecialFrame = orderObj.optBoolean("isSpecialFrame", false)
                 )
             }
         }

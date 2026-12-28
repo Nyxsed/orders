@@ -26,7 +26,10 @@ class ArmyDataUpdater(
         }
     }
 
-    fun downloadBundle(existingCatalog: ArmyCatalog? = null): ArmyDataBundle {
+    fun downloadBundle(
+        existingCatalog: ArmyCatalog? = null,
+        onProgress: (loaded: Int, total: Int) -> Unit = { _, _ -> }
+    ): ArmyDataBundle {
         val metadata = JSONObject(getText("$apiBaseUrl/infinity/en/metadata"))
         val factionIds = sortedSetOf<Int>()
         val factions = metadata.optJSONArray("factions")
@@ -40,11 +43,16 @@ class ArmyDataUpdater(
 
         val builder = ArmyDataBuilder(existingCatalog)
         var maxVersion = ""
+        val total = factionIds.size
+        onProgress(0, total)
+        var loaded = 0
         factionIds.forEach { id ->
             val sectorial = JSONObject(getText("$apiBaseUrl/units/en/$id"))
             val version = sectorial.optString("version", "")
             if (compareVersions(version, maxVersion) > 0) maxVersion = version
             builder.addSectorial(id, sectorial)
+            loaded++
+            onProgress(loaded, total)
         }
         val version = maxVersion.trim().ifEmpty { fetchLatestVersion() }
         return builder.build(metadata, version)

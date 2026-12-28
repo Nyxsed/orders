@@ -29,6 +29,8 @@ import ru.nyxsed.orders.model.OrderType
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.SavedArmy
 import ru.nyxsed.orders.model.changeRosterUnitState
+import ru.nyxsed.orders.model.changeRosterWounds
+import ru.nyxsed.orders.model.syncRosterOrders
 import java.io.File
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "orders_state_prefs")
@@ -38,6 +40,8 @@ data class DataUpdateState(
     val latestVersion: String? = null,
     val isChecking: Boolean = false,
     val isUpdating: Boolean = false,
+    val progressLoaded: Int = 0,
+    val progressTotal: Int = 0,
     val error: Boolean = false
 ) {
     val updateAvailable: Boolean
@@ -78,6 +82,9 @@ class MainViewModel(
     @Volatile
     private var ordersTable: ArmyOrdersTable? = null
 
+    @Volatile
+    private var cachedCatalog: ArmyCatalog? = null
+
     private val app: Application get() = getApplication<Application>()
 
     init {
@@ -99,9 +106,7 @@ class MainViewModel(
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val loaded = runCatching {
-                ArmyCatalog.fromLines(readDataFile(ArmyDataUpdater.CATALOG_FILE).lineSequence())
-            }.getOrNull()
+            val loaded = getCatalog()
             if (loaded != null) {
                 _catalog.value = loaded
                 _dataUpdateState.value = _dataUpdateState.value.copy(currentVersion = loaded.version)
@@ -118,6 +123,18 @@ class MainViewModel(
             local.readText(Charsets.UTF_8)
         } else {
             app.assets.open(fileName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+    }
+
+    private fun getCatalog(): ArmyCatalog? {
+        cachedCatalog?.let { return it }
+        synchronized(this) {
+            cachedCatalog?.let { return it }
+            val loaded = runCatching {
+                ArmyCatalog.fromLines(readDataFile(ArmyDataUpdater.CATALOG_FILE).lineSequence())
+            }.getOrNull()
+            if (loaded != null) cachedCatalog = loaded
+            return loaded
         }
     }
 
@@ -154,6 +171,7 @@ class MainViewModel(
 
     fun addOrder(groupId: Int, type: OrderType) {
         val currentState = _uiState.value
+        if (currentState.roster != null) return
         if ((type == OrderType.REGULAR || type == OrderType.LIEUTENANT) && currentState.isLossOfLt) {
             return
         }
@@ -227,6 +245,10 @@ class MainViewModel(
     private fun setLossOfLtState(enable: Boolean) {
         val currentState = _uiState.value
         if (currentState.isLossOfLt == enable) return
+        if (currentState.roster != null) {
+            updateState(currentState.copy(isLossOfLt = enable).syncRosterOrders())
+            return
+        }
 
         if (enable) {
             val regularIds = currentState.groups
@@ -310,6 +332,7 @@ class MainViewModel(
 
     fun removeOrder(groupId: Int, type: OrderType) {
         val currentState = _uiState.value
+        if (currentState.roster != null) return
 
         val updatedGroups = currentState.groups.map { group ->
             if (group.id == groupId) {
@@ -334,7 +357,7 @@ class MainViewModel(
         val updatedGroups = currentState.groups.map { group ->
             if (group.id == groupId) {
                 val updatedOrders = group.orders.map { order ->
-                    if (order.id == orderId) {
+                    if (order.id == orderId && !order.isBlocked) {
                         order.copy(isSpent = !order.isSpent)
                     } else {
                         order
@@ -364,7 +387,7 @@ class MainViewModel(
         val currentState = _uiState.value
         val updatedGroups = currentState.groups.map { group ->
             val resetOrdersList = group.orders.map { order ->
-                order.copy(isSpent = false)
+                if (order.isBlocked) order.copy(isSpent = true) else order.copy(isSpent = false)
             }
             group.copy(orders = resetOrdersList)
         }
@@ -407,9 +430,17 @@ class MainViewModel(
         return try {
             val data = ArmyCodeParser.parse(code)
             val table = getOrdersTable()
-            ArmyImportPlanner.plan(data, sourceCode = code) { member ->
-                table.ordersFor(data.sectorialId, member)
-            }
+            val catalog = getCatalog()
+            ArmyImportPlanner.plan(
+                data = data,
+                sourceCode = code,
+                lookup = { member -> table.ordersFor(data.sectorialId, member) },
+                woundsLookup = { member -> catalog?.unit(member)?.wounds ?: 1 },
+                offTableLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile != null && catalog.hasOffTableDeployment(profile)
+                }
+            )
         } catch (_: Exception) {
             null
         }
@@ -466,6 +497,12 @@ class MainViewModel(
         if (newState != currentState) updateState(newState)
     }
 
+    fun changeRosterWounds(unitId: Int, delta: Int) {
+        val currentState = _uiState.value
+        val newState = currentState.changeRosterWounds(unitId, delta)
+        if (newState != currentState) updateState(newState)
+    }
+
     fun checkDataUpdates() {
         val current = _dataUpdateState.value
         if (current.isChecking || current.isUpdating) return
@@ -486,11 +523,21 @@ class MainViewModel(
     fun updateArmyData() {
         val current = _dataUpdateState.value
         if (current.isChecking || current.isUpdating) return
-        _dataUpdateState.value = current.copy(isUpdating = true, error = false)
+        _dataUpdateState.value = current.copy(
+            isUpdating = true,
+            error = false,
+            progressLoaded = 0,
+            progressTotal = 0
+        )
         viewModelScope.launch {
             val prepared = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bundle = ArmyDataUpdater().downloadBundle(_catalog.value)
+                    val bundle = ArmyDataUpdater().downloadBundle(_catalog.value) { loaded, total ->
+                        _dataUpdateState.value = _dataUpdateState.value.copy(
+                            progressLoaded = loaded,
+                            progressTotal = total
+                        )
+                    }
                     val newCatalog = ArmyCatalog.fromLines(bundle.catalogText.lineSequence())
                     val newOrders = ArmyOrdersTable.fromLines(bundle.ordersText.lineSequence())
                     Triple(bundle, newCatalog, newOrders)
@@ -514,6 +561,7 @@ class MainViewModel(
                 return@launch
             }
             ordersTable = newOrders
+            cachedCatalog = newCatalog
             _catalog.value = newCatalog
             _dataUpdateState.value = _dataUpdateState.value.copy(
                 isUpdating = false,

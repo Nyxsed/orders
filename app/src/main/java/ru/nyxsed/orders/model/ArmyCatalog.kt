@@ -45,6 +45,17 @@ data class UnitCatalogEntry(
         } else {
             unitName
         }
+
+    /** Wounds (W) parsed from the compact stats line, e.g. "… · W 2". */
+    val wounds: Int
+        get() = stats.split('·')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("W ") }
+            ?.removePrefix("W ")
+            ?.trim()
+            ?.toIntOrNull()
+            ?.coerceAtLeast(1)
+            ?: 1
 }
 
 /**
@@ -69,6 +80,16 @@ class ArmyCatalog(
         units["$unitId-$profileGroupId-$optionId"]
 
     fun weaponProp(name: String): KeywordEntry? = weaponProps[name.lowercase()]
+
+    fun hasOffTableDeployment(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { id ->
+            val name = skills[id]?.name?.lowercase() ?: return@any false
+            name == "hidden deployment" ||
+                name == "parachutist" ||
+                name == "combat jump" ||
+                name.startsWith("parachutist (") ||
+                name.startsWith("combat jump (")
+        }
 
     companion object {
         fun fromLines(lines: Sequence<String>): ArmyCatalog {

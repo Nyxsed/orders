@@ -30,6 +30,7 @@ object ArmyImportPlanner {
         offTableLookup: (ArmyMember) -> Boolean = { false },
         ncoLookup: (ArmyMember) -> Boolean = { false },
         chainOfCommandLookup: (ArmyMember) -> Boolean = { false },
+        fireteamRestrictionLookup: (ArmyMember) -> Boolean = { false },
         lookup: (ArmyMember) -> OrderCounts?
     ): ArmyImportPlan {
         val groupsToImport = data.groups
@@ -64,7 +65,8 @@ object ArmyImportPlanner {
                     currentWounds = maxWounds,
                     isOffTableDeployment = offTableLookup(member),
                     hasNco = ncoLookup(member),
-                    hasChainOfCommand = chainOfCommandLookup(member)
+                    hasChainOfCommand = chainOfCommandLookup(member),
+                    hasFireteamRestriction = fireteamRestrictionLookup(member)
                 )
             }
             ArmyImportGroup(counts = counts, orderTypes = counts.toOrderTypes(), units = units)

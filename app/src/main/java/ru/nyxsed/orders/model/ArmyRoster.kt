@@ -28,6 +28,7 @@ data class RosterUnit(
     val isDeployed: Boolean = false,
     val hasNco: Boolean = false,
     val hasChainOfCommand: Boolean = false,
+    val hasFireteamRestriction: Boolean = false,
     val isIsolated: Boolean = false,
     val isNwi: Boolean = false,
     val isUnconscious: Boolean = false
@@ -50,6 +51,9 @@ data class RosterUnit(
 
     /** Chain of Command срабатывает только у активного бойца на столе. */
     val canUseChainOfCommand: Boolean get() = hasChainOfCommand && isOnTable
+
+    /** Может ли боец вступить в фаертим (учитывает состояния и запрещающие навыки). */
+    val isFireteamEligible: Boolean get() = isOnTable && !hasFireteamRestriction
 
     fun effectiveOrders(lossOfLt: Boolean = false): OrderCounts {
         if (!isActive) return OrderCounts()
@@ -79,13 +83,14 @@ data class ArmyRoster(
     val sectorialId: Int,
     val sectorialName: String,
     val maxPoints: Int,
-    val units: List<RosterUnit>
+    val units: List<RosterUnit>,
+    val fireteams: List<RosterFireteam> = emptyList()
 )
 
 private fun AppState.applyRosterChange(updatedRoster: ArmyRoster): AppState {
     val oldRoster = roster ?: return this
     val wasLtUnavailable = oldRoster.units.any { it.isLieutenant && it.isUnavailable }
-    var currentRoster = updatedRoster
+    var currentRoster = sanitizeFireteams(updatedRoster)
     var newLossOfLt = isLossOfLt
     var isLtUnavailable = currentRoster.units.any { it.isLieutenant && it.isUnavailable }
 
@@ -283,12 +288,28 @@ internal fun rosterToJson(roster: ArmyRoster): JSONObject {
         obj.put("isDeployed", unit.isDeployed)
         obj.put("hasNco", unit.hasNco)
         obj.put("hasChainOfCommand", unit.hasChainOfCommand)
+        obj.put("hasFireteamRestriction", unit.hasFireteamRestriction)
         obj.put("isIsolated", unit.isIsolated)
         obj.put("isNwi", unit.isNwi)
         obj.put("isUnconscious", unit.isUnconscious)
         unitsArray.put(obj)
     }
     json.put("units", unitsArray)
+
+    val teamsArray = JSONArray()
+    roster.fireteams.forEach { team ->
+        val obj = JSONObject()
+        obj.put("id", team.id)
+        obj.put("type", team.type.name)
+        obj.put("tableName", team.tableName)
+        obj.put("groupIndex", team.groupIndex)
+        obj.put("leaderUnitId", team.leaderUnitId)
+        val membersArray = JSONArray()
+        team.memberUnitIds.forEach { membersArray.put(it) }
+        obj.put("memberUnitIds", membersArray)
+        teamsArray.put(obj)
+    }
+    json.put("fireteams", teamsArray)
     return json
 }
 
@@ -310,10 +331,28 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
             isDeployed = obj.optBoolean("isDeployed", false),
             hasNco = obj.optBoolean("hasNco", false),
             hasChainOfCommand = obj.optBoolean("hasChainOfCommand", false),
+            hasFireteamRestriction = obj.optBoolean("hasFireteamRestriction", false),
             isIsolated = obj.optBoolean("isIsolated", false),
             isNwi = obj.optBoolean("isNwi", false),
             // Backward compatibility: older versions stored "isDead" separately.
             isUnconscious = obj.optBoolean("isUnconscious", false) || obj.optBoolean("isDead", false)
+        )
+    }
+    val fireteamsArray = json.optJSONArray("fireteams") ?: JSONArray()
+    val fireteams = (0 until fireteamsArray.length()).mapNotNull { i ->
+        val obj = fireteamsArray.optJSONObject(i) ?: return@mapNotNull null
+        val type = FireteamType.entries.firstOrNull {
+            it.name.equals(obj.optString("type"), ignoreCase = true)
+        } ?: return@mapNotNull null
+        val membersArray = obj.optJSONArray("memberUnitIds") ?: JSONArray()
+        val members = (0 until membersArray.length()).map { idx -> membersArray.optInt(idx) }
+        RosterFireteam(
+            id = obj.optInt("id", i + 1),
+            type = type,
+            tableName = obj.optString("tableName"),
+            groupIndex = obj.optInt("groupIndex", 0),
+            leaderUnitId = obj.optInt("leaderUnitId", members.firstOrNull() ?: 0),
+            memberUnitIds = members
         )
     }
     return ArmyRoster(
@@ -321,7 +360,8 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
         sectorialId = json.optInt("sectorialId", 0),
         sectorialName = json.optString("sectorialName", ""),
         maxPoints = json.optInt("maxPoints", 0),
-        units = units
+        units = units,
+        fireteams = fireteams
     )
 }
 

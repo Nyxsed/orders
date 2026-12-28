@@ -12,6 +12,7 @@ import ru.nyxsed.orders.model.ArmyMember
 import ru.nyxsed.orders.model.ArmyOrdersTable
 import ru.nyxsed.orders.model.KeywordEntry
 import ru.nyxsed.orders.model.OrderCounts
+import ru.nyxsed.orders.model.assignmentFor
 
 class ArmyDataBuilderTest {
 
@@ -44,7 +45,7 @@ class ArmyDataBuilderTest {
           },
           "units": [
             {
-              "id": 401, "name": "ZEROS",
+              "id": 401, "name": "ZEROS", "slug": "zeros",
               "profileGroups": [
                 {
                   "id": 1, "category": 3,
@@ -67,7 +68,7 @@ class ArmyDataBuilderTest {
               "options": []
             },
             {
-              "id": 402, "name": "CAPTAIN",
+              "id": 402, "name": "CAPTAIN", "slug": "captain",
               "profileGroups": [
                 {
                   "id": 1, "category": 10,
@@ -89,7 +90,27 @@ class ArmyDataBuilderTest {
               ],
               "options": []
             }
-          ]
+          ],
+          "fireteamChart": {
+            "spec": {"CORE": 1, "HARIS": 1, "DUO": 256},
+            "teams": [
+              {
+                "name": "Test Fireteams",
+                "type": ["CORE", "HARIS", "DUO"],
+                "units": [
+                  {"slug": "zeros", "name": "ZEROS", "min": 0, "max": 5, "required": true, "comment": ""},
+                  {"slug": "captain", "name": "CAPTAIN", "min": 0, "max": 1, "required": false, "comment": "FTO"}
+                ]
+              },
+              {
+                "name": "Wildcards",
+                "type": [],
+                "units": [
+                  {"slug": "captain", "name": "CAPTAIN", "min": 0, "max": 1, "required": false, "comment": "FTO"}
+                ]
+              }
+            ]
+          }
         }
         """.trimIndent()
     )
@@ -149,6 +170,20 @@ class ArmyDataBuilderTest {
             orders.ordersFor(501, ArmyMember(0, 402, 1, 3))
         )
         assertTrue(catalog.equips[114]?.name == "Visor")
+
+        // Fireteam chart and unit slugs are included for on-device data updates.
+        assertEquals("zeros", catalog.unit(401, 1, 1)!!.unitSlug)
+        val chart = catalog.fireteamCharts.getValue(501)
+        assertEquals(1, chart.limit(ru.nyxsed.orders.model.FireteamType.CORE))
+        assertEquals(256, chart.limit(ru.nyxsed.orders.model.FireteamType.DUO))
+        val table = chart.regularTables().single()
+        assertEquals("Test Fireteams", table.name)
+        assertEquals(2, table.rows.size)
+        val wildcards = chart.wildcardRowsFor(table.name)
+        assertEquals(1, wildcards.size)
+        assertTrue(wildcards.single().isFto)
+        val zeroProfile = catalog.unit(401, 1, 1)!!
+        assertNotNull(chart.assignmentFor(zeroProfile, table))
     }
 
     @Test

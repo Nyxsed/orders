@@ -17,6 +17,8 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
     private val chars = HashMap<Int, Pair<String, String>>()
     private val units = LinkedHashMap<String, String>()
     private val sectorialOrders = LinkedHashMap<Int, HashMap<String, String>>()
+    private val fireteamLimitLines = LinkedHashMap<Int, String>()
+    private val fireteamTableLines = LinkedHashMap<Int, MutableList<String>>()
 
     fun addSectorial(sectorialId: Int, data: JSONObject) {
         val filters = data.optJSONObject("filters")
@@ -60,6 +62,48 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
             for (i in 0 until array.length()) {
                 val unit = array.optJSONObject(i) ?: continue
                 addCatalogUnit(unit)
+            }
+        }
+
+        data.optJSONObject("fireteamChart")?.let { chart ->
+            chart.optJSONObject("spec")?.let { spec ->
+                val limits = listOf("CORE", "HARIS", "DUO").mapNotNull { type ->
+                    spec.intOrNull(type)?.let { "$type=$it" }
+                }
+                if (limits.isNotEmpty()) {
+                    fireteamLimitLines[sectorialId] =
+                        "$sectorialId|${limits.joinToString(";")}"
+                }
+            }
+            val tableLines = fireteamTableLines.getOrPut(sectorialId) { mutableListOf() }
+            chart.optJSONArray("teams")?.let { teams ->
+                for (i in 0 until teams.length()) {
+                    val team = teams.optJSONObject(i) ?: continue
+                    val tableName = sanitize(team.str("name"))
+                        .replace(Regex("[;~]+"), " ")
+                    val types = mutableListOf<String>()
+                    team.optJSONArray("type")?.let { typeArray ->
+                        for (t in 0 until typeArray.length()) {
+                            val typeName = typeArray.optString(t).trim().uppercase()
+                            if (typeName in setOf("CORE", "HARIS", "DUO")) types.add(typeName)
+                        }
+                    }
+                    val rowTexts = mutableListOf<String>()
+                    team.optJSONArray("units")?.let { rows ->
+                        for (r in 0 until rows.length()) {
+                            val row = rows.optJSONObject(r) ?: continue
+                            val slug = sanitize(row.str("slug")).replace(Regex("[;~|]+"), " ")
+                            val name = sanitize(row.str("name")).replace(Regex("[;~|]+"), " ")
+                            val min = row.intOrNull("min") ?: 0
+                            val max = row.intOrNull("max") ?: 0
+                            val required = if (row.optBoolean("required", false)) 1 else 0
+                            val ftoText = "${row.str("name")} ${row.str("comment")}"
+                            val isFto = if (Regex("\\bFTO\\b", RegexOption.IGNORE_CASE).containsMatchIn(ftoText)) 1 else 0
+                            rowTexts.add("$slug~$name~$min~$max~$required~$isFto")
+                        }
+                    }
+                    tableLines.add("$sectorialId|$tableName|${types.joinToString(",")}|${rowTexts.joinToString(";")}")
+                }
             }
         }
     }
@@ -162,6 +206,14 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
         propLines.forEach { catalog.appendLine(it) }
         catalog.appendLine("[weapons]")
         weaponLines.forEach { catalog.appendLine(it) }
+        catalog.appendLine("[fireteam_limits]")
+        fireteamLimitLines.keys.sorted().forEach {
+            catalog.appendLine(fireteamLimitLines.getValue(it))
+        }
+        catalog.appendLine("[fireteam_tables]")
+        fireteamTableLines.keys.sorted().forEach { sectorialId ->
+            fireteamTableLines.getValue(sectorialId).forEach { catalog.appendLine(it) }
+        }
         catalog.appendLine("[units]")
         units.keys.sorted().forEach { catalog.appendLine("$it|${units.getValue(it)}") }
 
@@ -185,6 +237,7 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
     private fun addCatalogUnit(unit: JSONObject) {
         val unitId = unit.intOrNull("id") ?: return
         val unitName = sanitize(unit.str("name"))
+        val unitSlug = sanitize(unit.str("slug"))
 
         unit.optJSONArray("profileGroups")?.let { groups ->
             for (g in 0 until groups.length()) {
@@ -195,7 +248,7 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
                 pg.optJSONArray("options")?.let { options ->
                     for (o in 0 until options.length()) {
                         val option = options.optJSONObject(o) ?: continue
-                        addUnitEntry(unitId, pgId, unitName, option, profiles, categoryId)
+                        addUnitEntry(unitId, pgId, unitName, unitSlug, option, profiles, categoryId)
                     }
                 }
             }
@@ -212,7 +265,7 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
         unit.optJSONArray("options")?.let { options ->
             for (o in 0 until options.length()) {
                 val option = options.optJSONObject(o) ?: continue
-                addUnitEntry(unitId, 0, unitName, option, firstProfiles, firstCategory)
+                addUnitEntry(unitId, 0, unitName, unitSlug, option, firstProfiles, firstCategory)
             }
         }
     }
@@ -221,6 +274,7 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
         unitId: Int,
         profileGroupId: Int,
         unitName: String,
+        unitSlug: String,
         option: JSONObject,
         profiles: List<JSONObject>,
         categoryId: Int?
@@ -275,7 +329,8 @@ class ArmyDataBuilder(private val existingCatalog: ArmyCatalog?) {
             skillIds.joinToString(","),
             charIds.joinToString(","),
             equipIds.joinToString(","),
-            weaponIds.joinToString(",")
+            weaponIds.joinToString(","),
+            unitSlug
         )
         units[key] = fields.joinToString("|")
     }

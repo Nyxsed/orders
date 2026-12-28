@@ -48,7 +48,10 @@ import androidx.compose.ui.window.DialogProperties
 import ru.nyxsed.orders.R
 import ru.nyxsed.orders.model.ArmyCatalog
 import ru.nyxsed.orders.model.ArmyRoster
+import ru.nyxsed.orders.model.FireteamChart
+import ru.nyxsed.orders.model.FireteamType
 import ru.nyxsed.orders.model.KeywordEntry
+import ru.nyxsed.orders.model.RosterFireteam
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.RosterUnit
 import ru.nyxsed.orders.model.UnitCatalogEntry
@@ -62,6 +65,8 @@ fun RosterScreen(
     onUnitAction: (Int, RosterStateAction) -> Unit,
     onWoundsChange: (Int, Int) -> Unit,
     onMoveUnit: (Int, Int) -> Unit,
+    onFireteamCreate: (FireteamType, String, Int, Int, List<Int>) -> Boolean,
+    onFireteamRemove: (Int) -> Unit,
     onImportClick: () -> Unit,
     onSavedListsClick: () -> Unit,
     onDataClick: () -> Unit,
@@ -69,6 +74,7 @@ fun RosterScreen(
 ) {
     var selectedKeyword by remember { mutableStateOf<KeywordEntry?>(null) }
     var selectedWeapon by remember { mutableStateOf<WeaponProfile?>(null) }
+    var showFireteamBuilder by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -136,6 +142,7 @@ fun RosterScreen(
                 }
             }
             else -> {
+                val chart = catalog.fireteamCharts[roster.sectorialId]
                 val lostPoints = roster.units
                     .filter { !it.isActive }
                     .sumOf { catalog.unit(it.member)?.points ?: 0 }
@@ -179,6 +186,16 @@ fun RosterScreen(
                         }
                     )
 
+                    if (chart != null && chart.regularTables().isNotEmpty()) {
+                        FireteamSection(
+                            roster = roster,
+                            chart = chart,
+                            catalog = catalog,
+                            onAddClick = { showFireteamBuilder = true },
+                            onRemove = onFireteamRemove
+                        )
+                    }
+
                     (0 until 2).forEach { groupIndex ->
                         val units = roster.units.filter { it.groupIndex == groupIndex }
                         if (units.isNotEmpty()) {
@@ -202,6 +219,7 @@ fun RosterScreen(
                                 RosterUnitCard(
                                     unit = unit,
                                     catalog = catalog,
+                                    fireteam = roster.fireteams.firstOrNull { unit.id in it.memberUnitIds },
                                     onAction = { action -> onUnitAction(unit.id, action) },
                                     onWoundsDelta = { delta -> onWoundsChange(unit.id, delta) },
                                     onMoveGroup = { onMoveUnit(unit.id, 1 - unit.groupIndex) },
@@ -235,6 +253,19 @@ fun RosterScreen(
             onDismiss = { selectedKeyword = null }
         )
     }
+
+    if (showFireteamBuilder) {
+        val currentRoster = roster
+        val currentCatalog = catalog
+        if (currentRoster != null && currentCatalog != null) {
+            FireteamBuilderDialog(
+                roster = currentRoster,
+                catalog = currentCatalog,
+                onCreate = onFireteamCreate,
+                onDismiss = { showFireteamBuilder = false }
+            )
+        }
+    }
 }
 
 @Composable
@@ -252,6 +283,7 @@ private fun RosterTopButton(text: String, onClick: () -> Unit) {
 private fun RosterUnitCard(
     unit: RosterUnit,
     catalog: ArmyCatalog,
+    fireteam: RosterFireteam?,
     onAction: (RosterStateAction) -> Unit,
     onWoundsDelta: (Int) -> Unit,
     onMoveGroup: () -> Unit,
@@ -345,6 +377,12 @@ private fun RosterUnitCard(
                         if (unit.isDeployed) R.string.roster_state_deployed else R.string.roster_state_offtable
                     ),
                     if (unit.isDeployed) MaterialTheme.colorScheme.primary else OrderColors.IrregularThumb
+                )
+            }
+            if (fireteam != null) {
+                StatusBadge(
+                    text = fireteam.type.name + if (fireteam.leaderUnitId == unit.id) " ★" else "",
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             if (unit.isUnconscious) StatusBadge(stringResource(R.string.roster_state_unconscious), MaterialTheme.colorScheme.error)
@@ -511,6 +549,127 @@ private fun RosterUnitCard(
             }
         }
     }
+}
+
+@Composable
+private fun FireteamSection(
+    roster: ArmyRoster,
+    chart: FireteamChart,
+    catalog: ArmyCatalog,
+    onAddClick: () -> Unit,
+    onRemove: (Int) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.fireteam_section_title),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onAddClick,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 8.dp,
+                        vertical = 2.dp
+                    )
+                ) {
+                    Text(
+                        text = stringResource(R.string.fireteam_create),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            val limits = FireteamType.entries.mapNotNull { type ->
+                val limit = chart.limit(type)
+                if (limit <= 0) return@mapNotNull null
+                val used = roster.fireteams.count { it.type == type }
+                "${type.name} $used/${if (limit >= 256) "∞" else limit}"
+            }
+            if (limits.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.fireteam_limits, limits.joinToString(" · ")),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (roster.fireteams.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.fireteam_none),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                roster.fireteams.forEach { team ->
+                    val memberText = team.memberUnitIds.mapNotNull { id ->
+                        val unit = roster.units.firstOrNull { it.id == id } ?: return@mapNotNull null
+                        val name = catalog.unit(unit.member)?.unitName ?: "#${unit.unitId}"
+                        shortRosterUnitName(name) + if (team.leaderUnitId == unit.id) " ★" else ""
+                    }.joinToString(", ")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                StatusBadge(team.type.name, MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = team.tableName,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = memberText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        TextButton(
+                            onClick = { onRemove(team.id) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 6.dp,
+                                vertical = 2.dp
+                            )
+                        ) {
+                            Text(
+                                text = stringResource(R.string.fireteam_dissolve),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun shortRosterUnitName(fullName: String): String {
+    val base = fullName.substringBefore(',').trim().ifEmpty { fullName.trim() }
+    val words = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+    var short = if (words.size > 2) words.take(2).joinToString(" ") else base
+    if (short.length > 20) short = short.take(19).trimEnd() + "…"
+    return short
 }
 
 @Composable

@@ -37,7 +37,8 @@ data class UnitCatalogEntry(
     val skillIds: List<Int>,
     val charIds: List<Int>,
     val equipIds: List<Int>,
-    val weaponIds: List<Int>
+    val weaponIds: List<Int>,
+    val unitSlug: String = ""
 ) {
     val displayName: String
         get() = if (optionName.isNotBlank() && !optionName.equals(unitName, ignoreCase = true)) {
@@ -72,7 +73,8 @@ class ArmyCatalog(
     val ammo: Map<Int, KeywordEntry>,
     val weaponProps: Map<String, KeywordEntry>,
     val weapons: Map<Int, WeaponProfile>,
-    val units: Map<String, UnitCatalogEntry>
+    val units: Map<String, UnitCatalogEntry>,
+    val fireteamCharts: Map<Int, FireteamChart> = emptyMap()
 ) {
     fun unit(member: ArmyMember): UnitCatalogEntry? = unit(member.unitId, member.groupId, member.optionId)
 
@@ -97,6 +99,14 @@ class ArmyCatalog(
     fun hasChainOfCommand(entry: UnitCatalogEntry): Boolean =
         entry.skillIds.any { skills[it]?.name.equals("Chain of Command", ignoreCase = true) }
 
+    fun hasFireteamRestriction(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { id ->
+            val name = skills[id]?.name?.lowercase() ?: return@any false
+            name.contains("infiltration") ||
+                name.contains("parachutist") ||
+                name.contains("combat jump")
+        }
+
     companion object {
         fun fromLines(lines: Sequence<String>): ArmyCatalog {
             var version = ""
@@ -110,6 +120,8 @@ class ArmyCatalog(
             val weaponProps = HashMap<String, KeywordEntry>()
             val weapons = HashMap<Int, WeaponProfile>()
             val units = HashMap<String, UnitCatalogEntry>()
+            val fireteamLimits = HashMap<Int, MutableMap<FireteamType, Int>>()
+            val fireteamTables = HashMap<Int, MutableList<FireteamTable>>()
 
             lines.forEach { rawLine ->
                 val line = rawLine.trim()
@@ -184,6 +196,49 @@ class ArmyCatalog(
                                 .filter { it.isNotBlank() }
                         )
                     }
+                    "fireteam_limits" -> {
+                        val sectorialId = parts.getOrNull(0)?.toIntOrNull() ?: return@forEach
+                        val limits = fireteamLimits.getOrPut(sectorialId) { HashMap() }
+                        parts.getOrNull(1).orEmpty().split(';').forEach { item ->
+                            val kv = item.split('=')
+                            if (kv.size == 2) {
+                                val type = FireteamType.entries.firstOrNull {
+                                    it.name.equals(kv[0].trim(), ignoreCase = true)
+                                } ?: return@forEach
+                                val limit = kv[1].trim().toIntOrNull() ?: return@forEach
+                                limits[type] = limit
+                            }
+                        }
+                    }
+                    "fireteam_tables" -> {
+                        val sectorialId = parts.getOrNull(0)?.toIntOrNull() ?: return@forEach
+                        val name = parts.getOrNull(1).orEmpty()
+                        val types = parts.getOrNull(2).orEmpty()
+                            .split(',')
+                            .mapNotNull { raw ->
+                                FireteamType.entries.firstOrNull {
+                                    it.name.equals(raw.trim(), ignoreCase = true)
+                                }
+                            }
+                            .toSet()
+                        val rows = parts.getOrNull(3).orEmpty()
+                            .split(';')
+                            .filter { it.isNotBlank() }
+                            .mapNotNull { rowText ->
+                                val row = rowText.split('~')
+                                if (row.size < 6) return@mapNotNull null
+                                FireteamUnitRow(
+                                    slug = row[0],
+                                    name = row[1],
+                                    min = row[2].toIntOrNull() ?: 0,
+                                    max = row[3].toIntOrNull() ?: 0,
+                                    required = row[4] == "1",
+                                    isFto = row[5] == "1"
+                                )
+                            }
+                        fireteamTables.getOrPut(sectorialId) { mutableListOf() }
+                            .add(FireteamTable(name = name, types = types, rows = rows))
+                    }
                     "units" -> {
                         val key = parts.getOrNull(0).orEmpty()
                         if (key.isEmpty()) return@forEach
@@ -204,10 +259,19 @@ class ArmyCatalog(
                             skillIds = ids(8),
                             charIds = ids(9),
                             equipIds = ids(10),
-                            weaponIds = ids(11)
+                            weaponIds = ids(11),
+                            unitSlug = parts.getOrNull(12).orEmpty()
                         )
                     }
                 }
+            }
+
+            val fireteamCharts = HashMap<Int, FireteamChart>()
+            (fireteamLimits.keys + fireteamTables.keys).forEach { sectorialId ->
+                fireteamCharts[sectorialId] = FireteamChart(
+                    limits = fireteamLimits[sectorialId].orEmpty(),
+                    tables = fireteamTables[sectorialId].orEmpty()
+                )
             }
 
             return ArmyCatalog(
@@ -220,7 +284,8 @@ class ArmyCatalog(
                 ammo = ammo,
                 weaponProps = weaponProps,
                 weapons = weapons,
-                units = units
+                units = units,
+                fireteamCharts = fireteamCharts
             )
         }
     }

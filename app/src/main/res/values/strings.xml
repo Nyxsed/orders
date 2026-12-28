@@ -224,6 +224,36 @@
     <string name="data_update_install">Update</string>
     <string name="data_update_check">Check for updates</string>
 
+    <!-- Fireteams -->
+    <string name="fireteam_section_title">Fireteams</string>
+    <string name="fireteam_title">Fireteam</string>
+    <string name="fireteam_create">Create fireteam</string>
+    <string name="fireteam_dissolve">Disband</string>
+    <string name="fireteam_none">No fireteams formed</string>
+    <string name="fireteam_limits">Limits: %1$s</string>
+    <string name="fireteam_no_chart">No fireteam chart data for this sectorial</string>
+    <string name="fireteam_choose_table">Fireteam template</string>
+    <string name="fireteam_choose_type">Type</string>
+    <string name="fireteam_choose_group">Combat group</string>
+    <string name="fireteam_group_label">Group %1$d</string>
+    <string name="fireteam_allowed">Allowed units</string>
+    <string name="fireteam_wildcards">Wildcards</string>
+    <string name="fireteam_eligible">Available troopers</string>
+    <string name="fireteam_no_eligible">No suitable troopers in this group</string>
+    <string name="fireteam_selected_count">Selected: %1$d</string>
+    <string name="fireteam_choose_leader">Choose the leader</string>
+    <string name="fireteam_error_no_members">Select at least one trooper</string>
+    <string name="fireteam_error_group">All members must be in the same combat group</string>
+    <string name="fireteam_error_type">This type is not allowed for the template</string>
+    <string name="fireteam_error_size">Invalid number of members for this fireteam type</string>
+    <string name="fireteam_error_duplicate">Members must not repeat</string>
+    <string name="fireteam_error_limit">%1$s fireteam limit reached</string>
+    <string name="fireteam_error_already">%1$s is already in a fireteam</string>
+    <string name="fireteam_error_ineligible">%1$s cannot join a fireteam now</string>
+    <string name="fireteam_error_not_allowed">%1$s is not allowed in this template</string>
+    <string name="fireteam_error_row">%1$s: %2$d selected (allowed %3$d–%4$d)</string>
+    <string name="fireteam_error_required">Required: %1$s</string>
+
     <string name="full_reset_done">Game reset</string>
     <string name="undo">UNDO</string>
     <string name="group_empty_hint">Add orders with the + buttons</string>

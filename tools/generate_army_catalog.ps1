@@ -172,6 +172,8 @@ $categories = @{}
 $chars = @{}
 $units = @{}
 $versions = @{}
+$fireteamLimitLines = @()
+$fireteamTableLines = @()
 
 foreach ($sectorialId in $factionIds) {
     $data = Invoke-RestMethod -Uri "https://api.corvusbelli.com/army/units/en/$sectorialId" -Headers $headers
@@ -179,6 +181,36 @@ foreach ($sectorialId in $factionIds) {
     foreach ($f in $data.filters.type) { if ($f.id -ne $null) { $types[[int]$f.id] = [string]$f.name } }
     foreach ($f in $data.filters.category) { if ($f.id -ne $null) { $categories[[int]$f.id] = [string]$f.name } }
     foreach ($f in $data.filters.chars) { if ($f.id -ne $null) { $chars[[int]$f.id] = @{ name = [string]$f.name; wiki = $f.wiki } } }
+
+    if ($data.fireteamChart) {
+        $spec = $data.fireteamChart.spec
+        if ($spec) {
+            $limits = @()
+            foreach ($ftType in @('CORE', 'HARIS', 'DUO')) {
+                $prop = $spec.PSObject.Properties[$ftType]
+                if ($null -ne $prop) { $limits += "$ftType=$([int]$prop.Value)" }
+            }
+            if ($limits.Count -gt 0) { $fireteamLimitLines += "$sectorialId|$($limits -join ';')" }
+        }
+        foreach ($tm in @($data.fireteamChart.teams)) {
+            if ($null -eq $tm) { continue }
+            $tableName = (Sanitize ([string]$tm.name)) -replace '[;~]', ' '
+            $typesList = @($tm.type | Where-Object { $_ }) -join ','
+            $rows = @()
+            foreach ($r in @($tm.units)) {
+                if ($null -eq $r) { continue }
+                $slug = (Sanitize ([string]$r.slug)) -replace '[;~]', ' '
+                $rowName = (Sanitize ([string]$r.name)) -replace '[;~]', ' '
+                $minVal = if ($null -ne $r.min) { [int]$r.min } else { 0 }
+                $maxVal = if ($null -ne $r.max) { [int]$r.max } else { 0 }
+                $reqFlag = if ($r.required) { 1 } else { 0 }
+                $ftoText = "$($r.name) $($r.comment)"
+                $ftoFlag = if ($ftoText -match '(?i)\bFTO\b') { 1 } else { 0 }
+                $rows += "$slug~$rowName~$minVal~$maxVal~$reqFlag~$ftoFlag"
+            }
+            $fireteamTableLines += "$sectorialId|$tableName|$typesList|$($rows -join ';')"
+        }
+    }
 
     $unitList = @($data.units)
     if ($data.reinforcements) { $unitList += @($data.reinforcements) }
@@ -226,7 +258,8 @@ foreach ($sectorialId in $factionIds) {
                 ($skillIds -join ','),
                 ($charIds -join ','),
                 ($equipIds -join ','),
-                ($weaponIds -join ',')
+                ($weaponIds -join ','),
+                ((Sanitize ([string]$u.slug)) -replace ';', ' ')
             )
             $units[$key] = $fields -join '|'
         }
@@ -456,6 +489,8 @@ foreach ($id in ($categories.Keys | Sort-Object)) { [void]$sb.AppendLine("$id|$(
 [void]$sb.AppendLine('[ammo]'); $ammoLines | ForEach-Object { [void]$sb.AppendLine($_) }
 [void]$sb.AppendLine('[weapon_props]'); $propLines | ForEach-Object { [void]$sb.AppendLine($_) }
 [void]$sb.AppendLine('[weapons]'); $weaponLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[fireteam_limits]'); $fireteamLimitLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[fireteam_tables]'); $fireteamTableLines | ForEach-Object { [void]$sb.AppendLine($_) }
 [void]$sb.AppendLine('[units]')
 foreach ($key in ($units.Keys | Sort-Object)) { [void]$sb.AppendLine("$key|$($units[$key])") }
 

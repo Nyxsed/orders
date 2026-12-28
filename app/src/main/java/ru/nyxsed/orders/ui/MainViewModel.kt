@@ -23,15 +23,18 @@ import ru.nyxsed.orders.model.ArmyDataUpdater
 import ru.nyxsed.orders.model.ArmyImportPlan
 import ru.nyxsed.orders.model.ArmyImportPlanner
 import ru.nyxsed.orders.model.ArmyOrdersTable
+import ru.nyxsed.orders.model.FireteamType
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.model.OrderType
+import ru.nyxsed.orders.model.RosterFireteam
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.SavedArmy
 import ru.nyxsed.orders.model.changeRosterUnitState
 import ru.nyxsed.orders.model.changeRosterWounds
 import ru.nyxsed.orders.model.moveRosterUnitToGroup
 import ru.nyxsed.orders.model.syncRosterOrders
+import ru.nyxsed.orders.model.validateFireteam
 import java.io.File
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "orders_state_prefs")
@@ -449,6 +452,10 @@ class MainViewModel(
                 chainOfCommandLookup = { member ->
                     val profile = catalog?.unit(member)
                     profile != null && catalog.hasChainOfCommand(profile)
+                },
+                fireteamRestrictionLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile != null && catalog.hasFireteamRestriction(profile)
                 }
             )
         } catch (_: Exception) {
@@ -573,6 +580,51 @@ class MainViewModel(
         val currentState = _uiState.value
         val newState = currentState.moveRosterUnitToGroup(unitId, targetGroupIndex)
         if (newState != currentState) updateState(newState)
+    }
+
+    fun addRosterFireteam(
+        type: FireteamType,
+        tableName: String,
+        groupIndex: Int,
+        leaderUnitId: Int,
+        memberUnitIds: List<Int>
+    ): Boolean {
+        val state = _uiState.value
+        val roster = state.roster ?: return false
+        val catalog = getCatalog() ?: return false
+        val chart = catalog.fireteamCharts[roster.sectorialId] ?: return false
+        val table = chart.regularTables().firstOrNull { it.name == tableName } ?: return false
+        val validation = validateFireteam(
+            roster = roster,
+            chart = chart,
+            table = table,
+            type = type,
+            memberIds = memberUnitIds,
+            catalog = catalog
+        )
+        if (!validation.valid) return false
+        val newId = (roster.fireteams.maxOfOrNull { it.id } ?: 0) + 1
+        val team = RosterFireteam(
+            id = newId,
+            type = type,
+            tableName = tableName,
+            groupIndex = groupIndex,
+            leaderUnitId = leaderUnitId,
+            memberUnitIds = memberUnitIds
+        )
+        updateState(state.copy(roster = roster.copy(fireteams = roster.fireteams + team)))
+        return true
+    }
+
+    fun removeRosterFireteam(fireteamId: Int) {
+        val state = _uiState.value
+        val roster = state.roster ?: return
+        if (roster.fireteams.none { it.id == fireteamId }) return
+        updateState(
+            state.copy(
+                roster = roster.copy(fireteams = roster.fireteams.filterNot { it.id == fireteamId })
+            )
+        )
     }
 
     fun checkDataUpdates() {

@@ -225,6 +225,36 @@
     <string name="data_update_install">Обновить</string>
     <string name="data_update_check">Проверить обновления</string>
 
+    <!-- Фаертимы -->
+    <string name="fireteam_section_title">Фаертимы</string>
+    <string name="fireteam_title">Фаертим</string>
+    <string name="fireteam_create">Создать фаертим</string>
+    <string name="fireteam_dissolve">Расформировать</string>
+    <string name="fireteam_none">Фаертимы не созданы</string>
+    <string name="fireteam_limits">Лимиты: %1$s</string>
+    <string name="fireteam_no_chart">Нет данных фаертимов для этого секториала</string>
+    <string name="fireteam_choose_table">Шаблон фаертима</string>
+    <string name="fireteam_choose_type">Тип</string>
+    <string name="fireteam_choose_group">Боевая группа</string>
+    <string name="fireteam_group_label">Группа %1$d</string>
+    <string name="fireteam_allowed">Допустимые юниты</string>
+    <string name="fireteam_wildcards">Wildcards</string>
+    <string name="fireteam_eligible">Доступные бойцы</string>
+    <string name="fireteam_no_eligible">Нет подходящих бойцов в этой группе</string>
+    <string name="fireteam_selected_count">Выбрано: %1$d</string>
+    <string name="fireteam_choose_leader">Выберите лидера</string>
+    <string name="fireteam_error_no_members">Выберите хотя бы одного бойца</string>
+    <string name="fireteam_error_group">Все участники должны быть в одной боевой группе</string>
+    <string name="fireteam_error_type">Этот тип не разрешён для шаблона</string>
+    <string name="fireteam_error_size">Недопустимое число участников для этого типа</string>
+    <string name="fireteam_error_duplicate">Участники не должны повторяться</string>
+    <string name="fireteam_error_limit">Достигнут лимит фаертимов типа %1$s</string>
+    <string name="fireteam_error_already">%1$s уже состоит в фаертиме</string>
+    <string name="fireteam_error_ineligible">%1$s сейчас не может вступить в фаертим</string>
+    <string name="fireteam_error_not_allowed">%1$s не входит в этот шаблон</string>
+    <string name="fireteam_error_row">%1$s: выбрано %2$d (нужно %3$d–%4$d)</string>
+    <string name="fireteam_error_required">Обязателен хотя бы один: %1$s</string>
+
     <string name="full_reset_done">Партия сброшена</string>
     <string name="undo">ОТМЕНИТЬ</string>
     <string name="group_empty_hint">Добавьте приказы кнопками +</string>

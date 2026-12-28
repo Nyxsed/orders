@@ -212,6 +212,10 @@ fun MainScreen(
                 onUnitAction = { unitId, action -> viewModel.changeRosterUnitState(unitId, action) },
                 onWoundsChange = { unitId, delta -> viewModel.changeRosterWounds(unitId, delta) },
                 onMoveUnit = { unitId, targetGroup -> viewModel.moveRosterUnitToGroup(unitId, targetGroup) },
+                onFireteamCreate = { type, table, group, leader, members ->
+                    viewModel.addRosterFireteam(type, table, group, leader, members)
+                },
+                onFireteamRemove = { viewModel.removeRosterFireteam(it) },
                 onImportClick = { showImportDialog = true },
                 onSavedListsClick = { showListsScreen = true },
                 onDataClick = { showDataDialog = true },

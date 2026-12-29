@@ -179,6 +179,13 @@
     <string name="roster_loading_catalog">Loading unit data…</string>
     <string name="roster_group_title">Group %1$d — models: %2$d</string>
     <string name="roster_unknown_unit">Unit #%1$d</string>
+    <string name="roster_search_label">Search unit or keyword</string>
+    <string name="roster_no_results">No troopers found</string>
+    <string name="roster_weapons_toggle">Weapons (%1$d)</string>
+    <string name="weapon_profiles_count">%1$d profiles</string>
+    <string name="reset_confirm_title">Reset game?</string>
+    <string name="reset_confirm_text">All orders, tokens, wounds, states, fireteams and the roster will be cleared.</string>
+    <string name="reset_confirm_action">Reset</string>
     <string name="roster_points_short">pts</string>
     <string name="roster_wounds_label">Wounds: %1$d / %2$d</string>
     <string name="roster_unknown_unit_hint">This unit is missing from the local unit catalog. Update unit data or regenerate it.</string>
@@ -190,7 +197,7 @@
     <string name="roster_casualties">Casualties: %1$d / %2$d pts (%3$d%%)</string>
     <string name="roster_lt_badge">LT</string>
     <string name="roster_action_clear">Clear</string>
-    <string name="roster_action_appoint_lt">Appoint Lieutenant</string>
+    <string name="roster_action_appoint_lt">LT</string>
     <string name="roster_action_deploy">Deployed / Revealed</string>
     <string name="roster_action_undeploy">Back to reserve</string>
     <string name="roster_move_to_group">Move to group %1$d</string>
@@ -198,6 +205,7 @@
     <string name="weapon_range_label">Range (cm): modifier</string>
     <string name="weapon_range_row">≤ %1$d cm: %2$s</string>
     <string name="weapon_keywords_label">Weapon keywords</string>
+    <string name="weapon_traits_label">Traits:</string>
     <string name="keyword_close">Close</string>
     <string name="keyword_no_description">Short description is not available offline. See the Infinity rules or open the wiki.</string>
     <string name="keyword_open_wiki">Open wiki</string>
@@ -207,10 +215,10 @@
     <string name="saved_lists_back">Back</string>
     <string name="saved_lists_search_label">Search: army, sectorial or unit</string>
     <string name="saved_lists_no_results">Nothing found</string>
-    <string name="saved_sort_newest">Newest</string>
-    <string name="saved_sort_oldest">Oldest</string>
+    <string name="saved_sort_date">By date</string>
     <string name="saved_sort_name">By name</string>
     <string name="saved_sort_points">By points</string>
+    <string name="saved_sort_sectorial">By sectorial</string>
     <string name="data_update_title">Unit data</string>
     <string name="data_update_current">Current version: %1$s</string>
     <string name="data_update_latest">Latest version: %1$s</string>
@@ -230,7 +238,7 @@
     <string name="fireteam_create">Create fireteam</string>
     <string name="fireteam_dissolve">Disband</string>
     <string name="fireteam_none">No fireteams formed</string>
-    <string name="fireteam_limits">Limits: %1$s</string>
+    <string name="fireteam_limits">%1$s</string>
     <string name="fireteam_no_chart">No fireteam chart data for this sectorial</string>
     <string name="fireteam_choose_table">Fireteam template</string>
     <string name="fireteam_choose_type">Type</string>

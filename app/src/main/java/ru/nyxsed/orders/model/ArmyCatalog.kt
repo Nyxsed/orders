@@ -72,7 +72,7 @@ class ArmyCatalog(
     val equips: Map<Int, KeywordEntry>,
     val ammo: Map<Int, KeywordEntry>,
     val weaponProps: Map<String, KeywordEntry>,
-    val weapons: Map<Int, WeaponProfile>,
+    val weapons: Map<Int, List<WeaponProfile>>,
     val units: Map<String, UnitCatalogEntry>,
     val fireteamCharts: Map<Int, FireteamChart> = emptyMap()
 ) {
@@ -118,7 +118,7 @@ class ArmyCatalog(
             val equips = HashMap<Int, KeywordEntry>()
             val ammo = HashMap<Int, KeywordEntry>()
             val weaponProps = HashMap<String, KeywordEntry>()
-            val weapons = HashMap<Int, WeaponProfile>()
+            val weapons = HashMap<Int, MutableList<WeaponProfile>>()
             val units = HashMap<String, UnitCatalogEntry>()
             val fireteamLimits = HashMap<Int, MutableMap<FireteamType, Int>>()
             val fireteamTables = HashMap<Int, MutableList<FireteamTable>>()
@@ -180,20 +180,22 @@ class ArmyCatalog(
                                 val max = pieces.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
                                 RangeBand(max, pieces.getOrNull(1).orEmpty())
                             }
-                        weapons[id] = WeaponProfile(
-                            id = id,
-                            name = parts.getOrNull(1).orEmpty(),
-                            type = parts.getOrNull(2).orEmpty(),
-                            burst = parts.getOrNull(3).orEmpty(),
-                            damage = parts.getOrNull(4).orEmpty(),
-                            saving = parts.getOrNull(5).orEmpty(),
-                            savingNum = parts.getOrNull(6).orEmpty(),
-                            ammo = parts.getOrNull(7).orEmpty(),
-                            mode = parts.getOrNull(8).orEmpty(),
-                            range = range,
-                            properties = parts.getOrNull(10).orEmpty()
-                                .split(';')
-                                .filter { it.isNotBlank() }
+                        weapons.getOrPut(id) { mutableListOf() }.add(
+                            WeaponProfile(
+                                id = id,
+                                name = parts.getOrNull(1).orEmpty(),
+                                type = parts.getOrNull(2).orEmpty(),
+                                burst = parts.getOrNull(3).orEmpty(),
+                                damage = parts.getOrNull(4).orEmpty(),
+                                saving = parts.getOrNull(5).orEmpty(),
+                                savingNum = parts.getOrNull(6).orEmpty(),
+                                ammo = parts.getOrNull(7).orEmpty(),
+                                mode = parts.getOrNull(8).orEmpty(),
+                                range = range,
+                                properties = parts.getOrNull(10).orEmpty()
+                                    .split(';')
+                                    .filter { it.isNotBlank() }
+                            )
                         )
                     }
                     "fireteam_limits" -> {
@@ -283,7 +285,7 @@ class ArmyCatalog(
                 equips = equips,
                 ammo = ammo,
                 weaponProps = weaponProps,
-                weapons = weapons,
+                weapons = weapons.mapValues { it.value.toList() },
                 units = units,
                 fireteamCharts = fireteamCharts
             )

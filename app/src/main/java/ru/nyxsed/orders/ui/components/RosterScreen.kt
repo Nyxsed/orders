@@ -24,7 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,15 +34,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -51,6 +56,8 @@ import ru.nyxsed.orders.model.ArmyRoster
 import ru.nyxsed.orders.model.FireteamChart
 import ru.nyxsed.orders.model.FireteamType
 import ru.nyxsed.orders.model.KeywordEntry
+import ru.nyxsed.orders.model.OrderType
+import ru.nyxsed.orders.model.RangeBand
 import ru.nyxsed.orders.model.RosterFireteam
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.RosterUnit
@@ -58,23 +65,51 @@ import ru.nyxsed.orders.model.UnitCatalogEntry
 import ru.nyxsed.orders.model.WeaponProfile
 import ru.nyxsed.orders.ui.theme.OrderColors
 
+private val WoundRed = Color(0xFFD32F2F)
+private val NwiPink = Color(0xFFE91E63)
+private val LieutenantBlue = Color(0xFF1E88E5)
+private val IsolatedPurple = Color(0xFF8E24AA)
+
+private val FireteamGreens = listOf(
+    Color(0xFF1B5E20),
+    Color(0xFF2E7D32),
+    Color(0xFF43A047),
+    Color(0xFF689F38),
+    Color(0xFF00897B),
+    Color(0xFF7CB342),
+    Color(0xFF558B2F),
+    Color(0xFF26A69A)
+)
+
 @Composable
 fun RosterScreen(
     roster: ArmyRoster?,
     catalog: ArmyCatalog?,
+    groupOrderCounts: List<Map<OrderType, Int>>,
+    canSpendCommandToken: Boolean,
     onUnitAction: (Int, RosterStateAction) -> Unit,
     onWoundsChange: (Int, Int) -> Unit,
     onMoveUnit: (Int, Int) -> Unit,
     onFireteamCreate: (FireteamType, String, Int, Int, List<Int>) -> Boolean,
     onFireteamRemove: (Int) -> Unit,
-    onImportClick: () -> Unit,
     onSavedListsClick: () -> Unit,
     onDataClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedKeyword by remember { mutableStateOf<KeywordEntry?>(null) }
-    var selectedWeapon by remember { mutableStateOf<WeaponProfile?>(null) }
+    var selectedWeapon by remember { mutableStateOf<List<WeaponProfile>?>(null) }
     var showFireteamBuilder by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val fireteamColors = remember(roster) {
+        buildMap {
+            roster?.fireteams?.forEach { team ->
+                team.memberUnitIds.forEachIndexed { index, unitId ->
+                    put(unitId, FireteamGreens[index % FireteamGreens.size])
+                }
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -99,7 +134,6 @@ fun RosterScreen(
             )
             RosterTopButton(stringResource(R.string.roster_saved_lists), onSavedListsClick)
             RosterTopButton(stringResource(R.string.roster_data), onDataClick)
-            RosterTopButton(stringResource(R.string.import_army), onImportClick)
         }
 
         when {
@@ -117,8 +151,8 @@ fun RosterScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        Button(onClick = onImportClick) {
-                            Text(stringResource(R.string.import_army))
+                        Button(onClick = onSavedListsClick) {
+                            Text(stringResource(R.string.roster_saved_lists))
                         }
                     }
                 }
@@ -143,6 +177,11 @@ fun RosterScreen(
             }
             else -> {
                 val chart = catalog.fireteamCharts[roster.sectorialId]
+                val query = searchQuery.trim()
+                val hasFallenLt = roster.units.any { it.isLieutenant && it.isUnavailable }
+                val unitSearchTexts = remember(roster, catalog) {
+                    roster.units.associate { it.id to buildUnitSearchText(it, catalog) }
+                }
                 val lostPoints = roster.units
                     .filter { !it.isActive }
                     .sumOf { catalog.unit(it.member)?.points ?: 0 }
@@ -151,6 +190,16 @@ fun RosterScreen(
                 } else {
                     0
                 }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.roster_search_label)) },
+                    textStyle = MaterialTheme.typography.bodySmall
+                )
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -196,30 +245,32 @@ fun RosterScreen(
                         )
                     }
 
+                    var anyVisible = false
                     (0 until 2).forEach { groupIndex ->
-                        val units = roster.units.filter { it.groupIndex == groupIndex }
+                        val allGroupUnits = orderUnitsWithFireteams(
+                            roster.units.filter { it.groupIndex == groupIndex },
+                            roster.fireteams
+                        )
+                        val units = if (query.isEmpty()) {
+                            allGroupUnits
+                        } else {
+                            allGroupUnits.filter { unitSearchTexts[it.id]?.contains(query, ignoreCase = true) == true }
+                        }
                         if (units.isNotEmpty()) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.roster_group_title,
-                                        groupIndex + 1,
-                                        units.size
-                                    ),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
-                            }
+                            anyVisible = true
+                            GroupHeader(
+                                groupIndex = groupIndex,
+                                modelCount = units.size,
+                                orders = groupOrderCounts.getOrNull(groupIndex).orEmpty()
+                            )
                             units.forEach { unit ->
                                 RosterUnitCard(
                                     unit = unit,
                                     catalog = catalog,
-                                    fireteam = roster.fireteams.firstOrNull { unit.id in it.memberUnitIds },
+                                    groupOrderCounts = groupOrderCounts,
+                                    fireteamColor = fireteamColors[unit.id],
+                                    hasFallenLt = hasFallenLt,
+                                    canSpendCommandToken = canSpendCommandToken,
                                     onAction = { action -> onUnitAction(unit.id, action) },
                                     onWoundsDelta = { delta -> onWoundsChange(unit.id, delta) },
                                     onMoveGroup = { onMoveUnit(unit.id, 1 - unit.groupIndex) },
@@ -229,15 +280,25 @@ fun RosterScreen(
                             }
                         }
                     }
+                    if (query.isNotEmpty() && !anyVisible) {
+                        Text(
+                            text = stringResource(R.string.roster_no_results),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
     }
 
-    selectedWeapon?.let { weapon ->
+    selectedWeapon?.let { weapons ->
         WeaponDetailDialog(
-            weapon = weapon,
+            weapons = weapons,
             catalog = catalog,
             onKeywordClick = { keyword ->
                 selectedWeapon = null
@@ -278,37 +339,125 @@ private fun RosterTopButton(text: String, onClick: () -> Unit) {
     }
 }
 
+private fun orderUnitsWithFireteams(
+    units: List<RosterUnit>,
+    fireteams: List<RosterFireteam>
+): List<RosterUnit> {
+    if (fireteams.isEmpty()) return units
+    val byId = units.associateBy { it.id }
+    val result = ArrayList<RosterUnit>(units.size)
+    fireteams.forEach { team ->
+        team.memberUnitIds.forEach { id ->
+            byId[id]?.let { unit -> if (result.none { it.id == unit.id }) result.add(unit) }
+        }
+    }
+    units.forEach { unit ->
+        if (result.none { it.id == unit.id }) result.add(unit)
+    }
+    return result
+}
+
+@Composable
+private fun GroupHeader(
+    groupIndex: Int,
+    modelCount: Int,
+    orders: Map<OrderType, Int>
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.roster_group_title, groupIndex + 1, modelCount),
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            OrderType.entries.forEach { type ->
+                val count = orders[type] ?: 0
+                if (count > 0) {
+                    Icon(
+                        painter = painterResource(id = type.iconResId),
+                        contentDescription = type.name,
+                        tint = OrderColors.getThumbColor(type),
+                        modifier = Modifier.size(17.dp)
+                    )
+                    if (count > 1) {
+                        Text(
+                            text = "×$count",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RosterUnitCard(
     unit: RosterUnit,
     catalog: ArmyCatalog,
-    fireteam: RosterFireteam?,
+    groupOrderCounts: List<Map<OrderType, Int>>,
+    fireteamColor: Color?,
+    hasFallenLt: Boolean,
+    canSpendCommandToken: Boolean,
     onAction: (RosterStateAction) -> Unit,
     onWoundsDelta: (Int) -> Unit,
     onMoveGroup: () -> Unit,
     onKeywordClick: (KeywordEntry) -> Unit,
-    onWeaponClick: (WeaponProfile) -> Unit
+    onWeaponClick: (List<WeaponProfile>) -> Unit
 ) {
     val profile = catalog.unit(unit.member)
     val pointsLabel = stringResource(R.string.roster_points_short)
     val inactive = !unit.isActive
+    val wounded = unit.currentWounds < unit.maxWounds || unit.isUnconscious
     val borderColor = when {
-        unit.isUnconscious -> MaterialTheme.colorScheme.error
-        unit.isIsolated -> OrderColors.IrregularThumb
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+        wounded -> WoundRed
+        unit.isNwi -> NwiPink
+        unit.isIsolated -> IsolatedPurple
+        unit.isLieutenant -> LieutenantBlue
+        fireteamColor != null -> fireteamColor
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
     }
+    val borderWidth = if (borderColor == MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)) 1.dp else 2.dp
+    var weaponsExpanded by remember(unit.id) { mutableStateOf(false) }
+    var statsFontSize by remember(profile?.stats) { mutableStateOf(10f) }
+
+    val weaponGroups = remember(profile, catalog) {
+        profile?.weaponIds
+            ?.distinct()
+            ?.mapNotNull { id ->
+                catalog.weapons[id]?.takeIf { it.isNotEmpty() }?.let { withSuppressiveProfile(it) }
+            }
+            ?: emptyList()
+    }
+    val weaponProfileCount = weaponGroups.sumOf { it.size }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
+            .border(borderWidth, borderColor, RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
         color = if (inactive) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.surfaceContainer
         } else {
-            MaterialTheme.colorScheme.surface
-        }
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
@@ -330,23 +479,27 @@ private fun RosterUnitCard(
                         if (unit.isLieutenant) {
                             StatusBadge(
                                 stringResource(R.string.roster_lt_badge),
-                                MaterialTheme.colorScheme.primary
+                                LieutenantBlue
                             )
                         }
                     }
                     if (profile != null) {
-                        val loadout = buildString {
+                        val subtitle = buildString {
                             if (profile.optionName.isNotBlank()) append(profile.optionName)
-                            if (profile.typeName.isNotBlank() || profile.categoryName.isNotBlank()) {
+                            fun addPart(value: String) {
+                                if (value.isBlank()) return
                                 if (isNotEmpty()) append(" · ")
-                                append(profile.typeName)
-                                if (profile.typeName.isNotBlank() && profile.categoryName.isNotBlank()) append(" · ")
-                                append(profile.categoryName)
+                                append(value)
+                            }
+                            addPart(profile.typeName)
+                            addPart(profile.categoryName)
+                            profile.charIds.forEach { id ->
+                                addPart(catalog.chars[id]?.name.orEmpty())
                             }
                         }
-                        if (loadout.isNotBlank()) {
+                        if (subtitle.isNotBlank()) {
                             Text(
-                                text = loadout,
+                                text = subtitle,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -376,29 +529,38 @@ private fun RosterUnitCard(
                     stringResource(
                         if (unit.isDeployed) R.string.roster_state_deployed else R.string.roster_state_offtable
                     ),
-                    if (unit.isDeployed) MaterialTheme.colorScheme.primary else OrderColors.IrregularThumb
+                    OrderColors.IrregularThumb
                 )
             }
-            if (fireteam != null) {
-                StatusBadge(
-                    text = fireteam.type.name + if (fireteam.leaderUnitId == unit.id) " ★" else "",
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (unit.isUnconscious) StatusBadge(stringResource(R.string.roster_state_unconscious), MaterialTheme.colorScheme.error)
-            if (unit.isIsolated) StatusBadge(stringResource(R.string.roster_state_isolated), OrderColors.IrregularThumb)
-            if (unit.isNwi) StatusBadge(stringResource(R.string.roster_state_nwi), MaterialTheme.colorScheme.primary)
+            if (unit.isUnconscious) StatusBadge(stringResource(R.string.roster_state_unconscious), WoundRed)
+            if (unit.isIsolated) StatusBadge(stringResource(R.string.roster_state_isolated), IsolatedPurple)
+            if (unit.isNwi) StatusBadge(stringResource(R.string.roster_state_nwi), NwiPink)
 
             if (profile != null) {
                 if (profile.stats.isNotBlank()) {
                     Text(
                         text = profile.stats,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = statsFontSize.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        onTextLayout = { result ->
+                            if (result.hasVisualOverflow && statsFontSize > 6f) {
+                                statsFontSize = (statsFontSize - 0.5f).coerceAtLeast(6f)
+                            }
+                        }
                     )
                 }
 
+                val woundTint = when {
+                    unit.isNwi -> NwiPink
+                    wounded -> WoundRed
+                    else -> null
+                }
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -410,22 +572,31 @@ private fun RosterUnitCard(
                         ),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (unit.currentWounds == 0) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
+                        color = woundTint ?: MaterialTheme.colorScheme.onSurface
                     )
                     StateButton(
                         text = "−",
                         active = false,
+                        tint = woundTint,
                         onClick = { onWoundsDelta(-1) }
                     )
                     StateButton(
                         text = "+",
                         active = false,
+                        tint = woundTint,
                         onClick = { onWoundsDelta(1) }
                     )
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (weaponGroups.isNotEmpty()) {
+                        StateButton(
+                            text = stringResource(
+                                R.string.roster_weapons_toggle,
+                                weaponProfileCount
+                            ) + if (weaponsExpanded) " ▾" else " ▸",
+                            active = false,
+                            onClick = { weaponsExpanded = !weaponsExpanded }
+                        )
+                    }
                 }
 
                 val keywords = remember(profile, catalog) {
@@ -442,51 +613,61 @@ private fun RosterUnitCard(
                     }
                 }
 
-                val weapons = profile.weaponIds.mapNotNull { catalog.weapons[it] }.distinctBy { it.id }
-                if (weapons.isNotEmpty()) {
+                if (weaponsExpanded) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        weapons.forEach { weapon ->
+                        weaponGroups.forEach { profiles ->
+                            val weapon = profiles.first()
+                            val profilesLabel = if (profiles.size > 1) {
+                                stringResource(R.string.weapon_profiles_count, profiles.size)
+                            } else {
+                                null
+                            }
+                            val summary = buildString {
+                                append("B${weapon.burst} · DMG ${weapon.damage}")
+                                if (weapon.saving.isNotBlank()) {
+                                    append(" · ${weapon.saving}")
+                                    if (weapon.savingNum.isNotBlank()) append(" (${weapon.savingNum})")
+                                }
+                                if (weapon.ammo.isNotBlank()) append(" · ${weapon.ammo}")
+                                if (profilesLabel != null) {
+                                    append(" · ")
+                                    append(profilesLabel)
+                                }
+                            }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onWeaponClick(weapon) },
+                                    .clickable { onWeaponClick(profiles) },
                                 shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 4.dp)
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = "⚔ ${weapon.name}",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = buildString {
-                                                    append("B${weapon.burst} · DMG ${weapon.damage}")
-                                                    if (weapon.saving.isNotBlank()) {
-                                                        append(" · ${weapon.saving}")
-                                                        if (weapon.savingNum.isNotBlank()) append(" (${weapon.savingNum})")
-                                                    }
-                                                    if (weapon.ammo.isNotBlank()) append(" · ${weapon.ammo}")
-                                                },
-                                                fontSize = 9.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
                                         Text(
-                                            text = "›",
-                                            fontSize = 16.sp,
-                                            color = MaterialTheme.colorScheme.primary
+                                            text = "⚔ ${weapon.name}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = summary,
+                                            fontSize = 9.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    Text(
+                                        text = "›",
+                                        fontSize = 16.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
@@ -506,44 +687,35 @@ private fun RosterUnitCard(
                 StateButton(
                     text = stringResource(R.string.roster_state_isolated),
                     active = unit.isIsolated,
+                    accent = IsolatedPurple,
                     onClick = { onAction(RosterStateAction.TOGGLE_ISOLATED) }
                 )
                 StateButton(
                     text = stringResource(R.string.roster_state_nwi),
                     active = unit.isNwi,
+                    accent = NwiPink,
                     onClick = { onAction(RosterStateAction.TOGGLE_NWI) }
                 )
                 StateButton(
                     text = stringResource(R.string.roster_state_unconscious),
                     active = unit.isUnconscious,
-                    accent = MaterialTheme.colorScheme.error,
+                    accent = WoundRed,
                     onClick = { onAction(RosterStateAction.TOGGLE_UNCONSCIOUS) }
                 )
-                StateButton(
-                    text = stringResource(R.string.roster_action_clear),
-                    active = false,
-                    onClick = { onAction(RosterStateAction.CLEAR) }
-                )
-                if (unit.isOffTableDeployment) {
-                    StateButton(
-                        text = stringResource(
-                            if (unit.isDeployed) R.string.roster_action_undeploy else R.string.roster_action_deploy
-                        ),
-                        active = unit.isDeployed,
-                        onClick = { onAction(RosterStateAction.TOGGLE_DEPLOYED) }
-                    )
-                }
-                if (!unit.isLieutenant && unit.isActive && !unit.isIsolated && canBeLieutenant(profile, catalog)) {
+                if (hasFallenLt && !unit.isLieutenant && unit.isActive && !unit.isIsolated &&
+                    canBeLieutenant(profile, catalog)
+                ) {
                     StateButton(
                         text = stringResource(R.string.roster_action_appoint_lt),
                         active = false,
-                        accent = MaterialTheme.colorScheme.primary,
+                        accent = LieutenantBlue,
                         onClick = { onAction(RosterStateAction.APPOINT_LIEUTENANT) }
                     )
                 }
                 StateButton(
                     text = stringResource(R.string.roster_move_to_group, 2 - unit.groupIndex),
                     active = false,
+                    enabled = canSpendCommandToken,
                     onClick = onMoveGroup
                 )
             }
@@ -562,7 +734,8 @@ private fun FireteamSection(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
@@ -570,6 +743,12 @@ private fun FireteamSection(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val limits = FireteamType.entries.mapNotNull { type ->
+                val limit = chart.limit(type)
+                if (limit <= 0) return@mapNotNull null
+                val used = roster.fireteams.count { it.type == type }
+                "${type.name} $used/${if (limit >= 256) "∞" else limit}"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -577,36 +756,36 @@ private fun FireteamSection(
                 Text(
                     text = stringResource(R.string.fireteam_section_title),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f)
+                    fontSize = 13.sp
                 )
+                if (limits.isNotEmpty()) {
+                    Text(
+                        text = limits.joinToString(" · "),
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
                 TextButton(
                     onClick = onAddClick,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 8.dp,
+                        horizontal = 10.dp,
                         vertical = 2.dp
                     )
                 ) {
                     Text(
-                        text = stringResource(R.string.fireteam_create),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "+",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
-            val limits = FireteamType.entries.mapNotNull { type ->
-                val limit = chart.limit(type)
-                if (limit <= 0) return@mapNotNull null
-                val used = roster.fireteams.count { it.type == type }
-                "${type.name} $used/${if (limit >= 256) "∞" else limit}"
-            }
-            if (limits.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.fireteam_limits, limits.joinToString(" · ")),
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
             if (roster.fireteams.isEmpty()) {
                 Text(
@@ -619,7 +798,7 @@ private fun FireteamSection(
                     val memberText = team.memberUnitIds.mapNotNull { id ->
                         val unit = roster.units.firstOrNull { it.id == id } ?: return@mapNotNull null
                         val name = catalog.unit(unit.member)?.unitName ?: "#${unit.unitId}"
-                        shortRosterUnitName(name) + if (team.leaderUnitId == unit.id) " ★" else ""
+                        compactRosterUnitName(name) + if (team.leaderUnitId == unit.id) " ★" else ""
                     }.joinToString(", ")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -635,13 +814,16 @@ private fun FireteamSection(
                                     text = team.tableName,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Text(
                                 text = memberText,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         TextButton(
@@ -664,12 +846,47 @@ private fun FireteamSection(
     }
 }
 
-private fun shortRosterUnitName(fullName: String): String {
+private fun compactRosterUnitName(fullName: String): String {
     val base = fullName.substringBefore(',').trim().ifEmpty { fullName.trim() }
-    val words = base.split(Regex("\\s+")).filter { it.isNotBlank() }
-    var short = if (words.size > 2) words.take(2).joinToString(" ") else base
-    if (short.length > 20) short = short.take(19).trimEnd() + "…"
-    return short
+    val first = base.split(Regex("\\s+")).firstOrNull { it.isNotBlank() } ?: base
+    return if (first.length > 12) first.take(11) + "…" else first
+}
+
+private fun buildKeywords(profile: UnitCatalogEntry, catalog: ArmyCatalog): List<KeywordEntry> {
+    val result = mutableListOf<KeywordEntry>()
+    val seen = mutableSetOf<String>()
+    fun add(entry: KeywordEntry?) {
+        if (entry == null || entry.name.isBlank()) return
+        val key = entry.name.lowercase()
+        if (seen.add(key)) result.add(entry)
+    }
+    profile.skillIds.forEach { add(catalog.skills[it]) }
+    profile.equipIds.forEach { add(catalog.equips[it]) }
+    return result
+}
+
+private fun buildUnitSearchText(unit: RosterUnit, catalog: ArmyCatalog): String {
+    val profile = catalog.unit(unit.member) ?: return "#${unit.unitId}"
+    return buildString {
+        append(profile.unitName).append(' ')
+        append(profile.optionName).append(' ')
+        append(profile.typeName).append(' ')
+        append(profile.categoryName)
+        profile.charIds.forEach { id -> catalog.chars[id]?.name?.let { append(' ').append(it) } }
+        profile.skillIds.forEach { id -> catalog.skills[id]?.name?.let { append(' ').append(it) } }
+        profile.equipIds.forEach { id -> catalog.equips[id]?.name?.let { append(' ').append(it) } }
+        profile.weaponIds.distinct().forEach { id ->
+            catalog.weapons[id]?.firstOrNull()?.name?.let { append(' ').append(it) }
+        }
+    }
+}
+
+private fun canBeLieutenant(profile: UnitCatalogEntry?, catalog: ArmyCatalog): Boolean {
+    if (profile == null) return true
+    if (profile.typeName.equals("REM", ignoreCase = true)) return false
+    return profile.charIds.none { id ->
+        catalog.chars[id]?.name.equals("Irregular", ignoreCase = true)
+    }
 }
 
 @Composable
@@ -711,53 +928,71 @@ private fun StateButton(
     text: String,
     active: Boolean,
     onClick: () -> Unit,
-    accent: Color = MaterialTheme.colorScheme.primary
+    accent: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
+    tint: Color? = null
 ) {
-    val background = if (active) accent else MaterialTheme.colorScheme.surfaceVariant
-    val foreground = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+    val background = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        active -> accent
+        tint != null -> tint.copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val foreground = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        active -> Color.White
+        tint != null -> tint
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(background)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 4.dp)
     ) {
         Text(text = text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = foreground)
     }
 }
 
-private fun canBeLieutenant(profile: UnitCatalogEntry?, catalog: ArmyCatalog): Boolean {
-    if (profile == null) return true
-    if (profile.typeName.equals("REM", ignoreCase = true)) return false
-    return profile.charIds.none { id ->
-        catalog.chars[id]?.name.equals("Irregular", ignoreCase = true)
-    }
+private fun withSuppressiveProfile(profiles: List<WeaponProfile>): List<WeaponProfile> {
+    val extra = profiles
+        .filter { profile ->
+            profile.properties.any { it.equals("Suppressive Fire", ignoreCase = true) }
+        }
+        .map { profile ->
+            WeaponProfile(
+                id = profile.id,
+                name = profile.name,
+                type = profile.type,
+                burst = "3",
+                damage = "*",
+                saving = "*",
+                savingNum = "*",
+                ammo = "--",
+                mode = listOfNotNull(
+                    profile.mode.takeIf { it.isNotBlank() },
+                    "Suppressive Fire Mode"
+                ).joinToString(" · "),
+                range = listOf(
+                    RangeBand(20, "0"),
+                    RangeBand(40, "0"),
+                    RangeBand(60, "-3")
+                ),
+                properties = listOf("[***]")
+            )
+        }
+    return profiles + extra
 }
 
-private fun buildKeywords(profile: UnitCatalogEntry, catalog: ArmyCatalog): List<KeywordEntry> {
-    val result = mutableListOf<KeywordEntry>()
-    val seen = mutableSetOf<String>()
-    fun add(entry: KeywordEntry?) {
-        if (entry == null || entry.name.isBlank()) return
-        val key = entry.name.lowercase()
-        if (seen.add(key)) result.add(entry)
-    }
-    if (profile.typeName.isNotBlank()) add(KeywordEntry(profile.typeName, ""))
-    if (profile.categoryName.isNotBlank()) add(KeywordEntry(profile.categoryName, ""))
-    profile.charIds.forEach { add(catalog.chars[it]) }
-    profile.skillIds.forEach { add(catalog.skills[it]) }
-    profile.equipIds.forEach { add(catalog.equips[it]) }
-    return result
-}
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeaponDetailDialog(
-    weapon: WeaponProfile,
+    weapons: List<WeaponProfile>,
     catalog: ArmyCatalog?,
     onKeywordClick: (KeywordEntry) -> Unit,
     onDismiss: () -> Unit
 ) {
+    if (weapons.isEmpty()) return
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -778,87 +1013,62 @@ private fun WeaponDetailDialog(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                weapons.forEachIndexed { index, weapon ->
+                    if (index > 0) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
                     Text(
-                        text = weapon.name,
+                        text = weapon.mode.ifBlank { weapon.name },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
+                        fontWeight = FontWeight.Bold
                     )
-                    if (weapon.mode.isNotBlank()) {
-                        Text(weapon.mode, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Text(
-                    text = buildString {
-                        if (weapon.type.isNotBlank()) append(weapon.type)
-                        if (weapon.burst.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append("Burst ${weapon.burst}")
-                        }
-                        if (weapon.damage.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append("Damage ${weapon.damage}")
-                        }
-                        if (weapon.saving.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append("Save ${weapon.saving}")
-                            if (weapon.savingNum.isNotBlank()) append(" (${weapon.savingNum})")
-                        }
-                    },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (weapon.ammo.isNotBlank()) {
-                    val ammoEntry = catalog?.ammo?.values?.firstOrNull {
-                        it.name.equals(weapon.ammo, ignoreCase = true)
-                    } ?: KeywordEntry(weapon.ammo, "")
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = stringResource(R.string.weapon_ammo_label),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        KeywordChip(ammoEntry.name) { onKeywordClick(ammoEntry) }
-                    }
-                }
-
-                if (weapon.range.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = stringResource(R.string.weapon_range_label),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        weapon.range.forEach { band ->
-                            Text(
-                                text = stringResource(
-                                    R.string.weapon_range_row,
-                                    band.maxCm,
-                                    band.modifier
-                                ),
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-
-                if (weapon.properties.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = stringResource(R.string.weapon_keywords_label),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            weapon.properties.forEach { prop ->
-                                val entry = catalog?.weaponProp(prop) ?: KeywordEntry(prop, "")
-                                KeywordChip(entry.name) { onKeywordClick(entry) }
+                    Text(
+                        text = buildString {
+                            fun add(value: String) {
+                                if (value.isBlank()) return
+                                if (isNotEmpty()) append("   ")
+                                append(value)
                             }
+                            add(weapon.damage)
+                            add(weapon.burst)
+                            add(weapon.ammo)
+                            add(weapon.saving)
+                            add(weapon.savingNum)
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (weapon.properties.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.weapon_traits_label) + " " +
+                                weapon.properties.joinToString(", "),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (weapon.range.isNotEmpty()) {
+                        RangeTrack(weapon)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        weapon.properties.forEach { prop ->
+                            val entry = catalog?.weaponProp(prop) ?: KeywordEntry(prop, "")
+                            KeywordChip(entry.name) { onKeywordClick(entry) }
+                        }
+                    }
+                    if (weapon.ammo.isNotBlank() && weapon.ammo != "--") {
+                        val ammoEntry = catalog?.ammo?.values?.firstOrNull {
+                            it.name.equals(weapon.ammo, ignoreCase = true)
+                        } ?: KeywordEntry(weapon.ammo, "")
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.weapon_ammo_label),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            KeywordChip(ammoEntry.name) { onKeywordClick(ammoEntry) }
                         }
                     }
                 }
@@ -871,6 +1081,53 @@ private fun WeaponDetailDialog(
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.keyword_close))
                     }
+                }
+            }
+        }
+    }
+}
+
+private fun rangeBandColor(modifier: String): Color {
+    val value = modifier.trim().removePrefix("+").toIntOrNull()
+    return when {
+        value == null -> Color(0xFF8C9A9A)
+        value >= 3 -> Color(0xFF9AD46A)
+        value == 0 -> Color(0xFF00B0F0)
+        value >= -3 -> Color(0xFFFFC000)
+        else -> Color(0xFFF01818)
+    }
+}
+
+@Composable
+private fun RangeTrack(profile: WeaponProfile) {
+    val bands = profile.range.sortedBy { it.maxCm }
+    if (bands.isEmpty()) return
+    val totalCells = maxOf(7, bands.size)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .clip(RoundedCornerShape(3.dp))
+    ) {
+        repeat(totalCells) { index ->
+            val band = bands.getOrNull(index)
+            val color = if (band != null) rangeBandColor(band.modifier) else Color(0xFF8C9A9A)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(26.dp)
+                    .background(color)
+                    .padding(horizontal = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (band != null) {
+                    Text(
+                        text = band.modifier,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1E1E1E),
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -892,6 +1149,8 @@ private fun KeywordDescriptionDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {

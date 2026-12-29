@@ -146,7 +146,7 @@ class ArmyDataBuilderTest {
         assertEquals(listOf(1), zero.charIds)
         assertTrue(zero.stats.contains("MOV 10-10"))
 
-        val weapon = catalog.weapons[33]!!
+        val weapon = catalog.weapons[33]!!.single()
         assertEquals("Combi Rifle", weapon.name)
         assertEquals("3", weapon.burst)
         assertEquals("7", weapon.damage)

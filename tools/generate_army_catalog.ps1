@@ -59,17 +59,42 @@ function Convert-WikiToText([string]$text) {
     return $t
 }
 
-function Get-ShortDescription([string]$wikitext) {
+function Limit-Text([string]$text, [int]$maxLength = 520) {
+    if (-not $text) { return '' }
+    if ($text.Length -le $maxLength) { return $text }
+    $cut = $text.Substring(0, $maxLength)
+    $lastSpace = $cut.LastIndexOf(' ')
+    if ($lastSpace -gt 40) { $cut = $cut.Substring(0, $lastSpace) }
+    return $cut.TrimEnd() + '…'
+}
+
+function Get-ShortDescription([string]$wikitext, [int]$maxLength = 180) {
     $clean = Convert-WikiToText $wikitext
     if (-not $clean) { return '' }
-    $maxLength = 180
-    if ($clean.Length -le $maxLength) { return $clean }
-    $cut = $clean.Substring(0, $maxLength)
-    $lastSentence = $cut.LastIndexOf('. ')
-    if ($lastSentence -gt 70) { return $cut.Substring(0, $lastSentence + 1) }
-    $lastSpace = $cut.LastIndexOf(' ')
-    if ($lastSpace -gt 50) { return $cut.Substring(0, $lastSpace).TrimEnd() + '…' }
-    return $cut.TrimEnd() + '…'
+    $cut = Limit-Text $clean $maxLength
+    return $cut
+}
+
+function Get-EffectDescription([string]$wikitext, [int]$maxLength = 520) {
+    if (-not $wikitext) { return '' }
+    $m = [regex]::Match($wikitext, '(?s)\{\{effects\}\}(.*?)(?=\{\{[a-z0-9_-]+-end\}\}|\{\{remember|\{\{see-also|\{\{faq|\{\{advice|\z)')
+    if ($m.Success) {
+        $body = $m.Groups[1].Value
+        $bullets = @()
+        foreach ($line in ($body -split "`n")) {
+            $l = $line.Trim()
+            if ($l.StartsWith('*')) {
+                $clean = Convert-WikiToText ($l.Substring(1).Trim())
+                if ($clean) { $bullets += $clean }
+            }
+        }
+        if ($bullets.Count -gt 0) {
+            return Limit-Text ($bullets -join ' • ') $maxLength
+        }
+        $clean = Convert-WikiToText $body
+        if ($clean) { return Limit-Text $clean $maxLength }
+    }
+    return Get-ShortDescription $wikitext $maxLength
 }
 
 $manualDescriptions = @{
@@ -331,7 +356,7 @@ if ($traitsPage.ContainsKey('Traits')) {
         if ($name -match '\[\[[^\]|]+\|([^\]]+)\]\]') { $name = $Matches[1] }
         elseif ($name -match '\[\[([^\]]+)\]\]') { $name = $Matches[1] }
         $name = (Sanitize $name).ToLowerInvariant()
-        if ($name) { $traitDescriptions[$name] = Get-ShortDescription $body }
+        if ($name) { $traitDescriptions[$name] = Get-ShortDescription $body 450 }
     }
 }
 
@@ -374,7 +399,7 @@ function Get-KeywordDescription([string]$wiki, [string]$fallbackName) {
     if ($manual) { return $manual }
     $title = Get-WikiTitle $wiki
     if ($title -and $wikiPages.ContainsKey($title)) {
-        $d = Get-ShortDescription $wikiPages[$title]
+        $d = Get-EffectDescription $wikiPages[$title]
         if ($d) { return $d }
     }
     $key = (Sanitize $fallbackName).ToLowerInvariant()
@@ -423,7 +448,7 @@ function Get-KeywordDescriptionWithSearch([string]$wiki, [string]$name) {
     if ($d) { return $d }
     $t = Find-WikiTitle $name
     if ($t -and $wikiPages.ContainsKey($t)) {
-        $desc = Get-ShortDescription $wikiPages[$t]
+        $desc = Get-EffectDescription $wikiPages[$t]
         if ($desc) { return $desc }
     }
     if ($t -and $t -ne 'Traits') { return "See the Infinity Wiki: $t." }

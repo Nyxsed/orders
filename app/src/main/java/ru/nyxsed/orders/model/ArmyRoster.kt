@@ -143,7 +143,7 @@ fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppS
 
     val updated = unit.apply(action)
     if (updated == unit) return this
-    val finalUnit = if (
+    var finalUnit = if (
         action == RosterStateAction.TOGGLE_NWI &&
         !updated.isNwi &&
         updated.currentWounds == 0
@@ -151,6 +151,14 @@ fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppS
         updated.copy(isUnconscious = true)
     } else {
         updated
+    }
+    // Reviving with the "Out of action" button at 0 wounds restores 1 wound.
+    if (
+        action == RosterStateAction.TOGGLE_UNCONSCIOUS &&
+        unit.isUnconscious &&
+        unit.currentWounds == 0
+    ) {
+        finalUnit = finalUnit.copy(isUnconscious = false, currentWounds = 1)
     }
     val updatedRoster = roster.copy(
         units = roster.units.map { if (it.id == unitId) finalUnit else it }
@@ -184,12 +192,18 @@ fun AppState.moveRosterUnitToGroup(unitId: Int, targetGroupIndex: Int): AppState
     val target = targetGroupIndex.coerceIn(0, ArmyImportPlanner.MAX_GROUPS - 1)
     val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
     if (unit.groupIndex == target) return this
+    // Regrouping costs one available Command Token from the Orders tab.
+    val tokenIndex = commandTokens.indexOfFirst { !it.isSpent }
+    if (tokenIndex < 0) return this
+    val updatedTokens = commandTokens.mapIndexed { index, token ->
+        if (index == tokenIndex) token.copy(isSpent = true) else token
+    }
     val updatedRoster = roster.copy(
         units = roster.units.map {
             if (it.id == unitId) it.copy(groupIndex = target) else it
         }
     )
-    return applyRosterChange(updatedRoster)
+    return applyRosterChange(updatedRoster).copy(commandTokens = updatedTokens)
 }
 
 /**
@@ -242,9 +256,8 @@ fun AppState.syncRosterOrders(): AppState {
                     baseType
                 }
                 val spent = when {
-                    blocked -> true
                     existing == null -> false
-                    existing.isBlocked -> false
+                    // Blocked (out of action) orders keep being "not spent" until Reset marks grey orders spent.
                     else -> existing.isSpent
                 }
                 orders.add(

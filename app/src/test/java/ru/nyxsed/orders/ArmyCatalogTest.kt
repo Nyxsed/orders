@@ -48,12 +48,30 @@ class ArmyCatalogTest {
 
         assertEquals("Mimetism", catalog.skills[10]?.name)
         assertEquals("https://wiki/Mimetism", catalog.skills[10]?.wiki)
-        val weapon = catalog.weapons[5]!!
+        val weapon = catalog.weapons[5]!!.single()
         assertEquals("Combi Rifle", weapon.name)
         assertEquals("40:+3", "40:${weapon.range[0].modifier}")
         assertEquals(listOf("Suppressive Fire", "CC"), weapon.properties)
         assertEquals("Close combat only", catalog.weaponProp("cc")?.description)
         assertEquals("Short description", catalog.skills[10]?.description)
+    }
+
+    @Test
+    fun parsesMultipleWeaponProfiles() {
+        val catalog = ArmyCatalog.fromLines(
+            listOf(
+                "# version=1",
+                "[weapons]",
+                "30|Feuerbach|WEAPON|2|6|ARM/2|1|N|Burst Mode|20:-3;40:0|Anti-materiel",
+                "30|Feuerbach|WEAPON|1|6|ARM|1|N|Explosive Mode|20:-3;40:0|Anti-materiel"
+            ).asSequence()
+        )
+        val profiles = catalog.weapons[30]!!
+        assertEquals(2, profiles.size)
+        assertEquals("Burst Mode", profiles[0].mode)
+        assertEquals("Explosive Mode", profiles[1].mode)
+        assertEquals("2", profiles[0].burst)
+        assertEquals("1", profiles[1].burst)
     }
 
     @Test
@@ -79,7 +97,7 @@ class ArmyCatalogTest {
         assertTrue(zero.skillIds.contains(28))
         assertTrue(zero.charIds.contains(1))
 
-        val combiRifle = catalog.weapons[33]!!
+        val combiRifle = catalog.weapons[33]!!.single()
         assertEquals("Combi Rifle", combiRifle.name)
         assertEquals("3", combiRifle.burst)
         assertEquals("7", combiRifle.damage)

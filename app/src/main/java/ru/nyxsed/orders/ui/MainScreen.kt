@@ -40,6 +40,7 @@ import ru.nyxsed.orders.ui.components.GroupSectionDefaults
 import ru.nyxsed.orders.ui.components.HelpDialog
 import ru.nyxsed.orders.ui.components.ImportArmyDialog
 import ru.nyxsed.orders.ui.components.MainTabBar
+import ru.nyxsed.orders.ui.components.ResetConfirmDialog
 import ru.nyxsed.orders.ui.components.RosterScreen
 import ru.nyxsed.orders.ui.components.SavedListsScreen
 import ru.nyxsed.orders.ui.components.TopHeaderBar
@@ -58,6 +59,7 @@ fun MainScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showListsScreen by remember { mutableStateOf(false) }
     var showDataDialog by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -103,6 +105,10 @@ fun MainScreen(
                 }
             },
             onDelete = { viewModel.deleteSavedArmy(it) },
+            onImportClick = {
+                showListsScreen = false
+                showImportDialog = true
+            },
             onBack = { showListsScreen = false }
         )
         return
@@ -126,10 +132,7 @@ fun MainScreen(
                     isLossOfLt = uiState.isLossOfLt,
                     victoryPoints = uiState.victoryPoints,
                     onResetOrders = { viewModel.resetOrders() },
-                    onFullReset = {
-                        val token = viewModel.fullReset()
-                        if (token != null) showUndoSnackbar(fullResetMessage, token)
-                    },
+                    onFullReset = { showResetConfirmDialog = true },
                     onToggleCommandToken = { viewModel.toggleCommandToken(it) },
                     onToggleSpeedballToken = { viewModel.toggleSpeedballToken(it) },
                     onSelectLayout = { viewModel.setLayout(it) },
@@ -209,6 +212,10 @@ fun MainScreen(
             RosterScreen(
                 roster = uiState.roster,
                 catalog = catalog,
+                groupOrderCounts = uiState.groups.map { group ->
+                    group.orders.groupingBy { it.type }.eachCount()
+                },
+                canSpendCommandToken = uiState.commandTokens.any { !it.isSpent },
                 onUnitAction = { unitId, action -> viewModel.changeRosterUnitState(unitId, action) },
                 onWoundsChange = { unitId, delta -> viewModel.changeRosterWounds(unitId, delta) },
                 onMoveUnit = { unitId, targetGroup -> viewModel.moveRosterUnitToGroup(unitId, targetGroup) },
@@ -216,7 +223,6 @@ fun MainScreen(
                     viewModel.addRosterFireteam(type, table, group, leader, members)
                 },
                 onFireteamRemove = { viewModel.removeRosterFireteam(it) },
-                onImportClick = { showImportDialog = true },
                 onSavedListsClick = { showListsScreen = true },
                 onDataClick = { showDataDialog = true },
                 modifier = Modifier
@@ -227,11 +233,7 @@ fun MainScreen(
 
         if (showHelpDialog) {
             HelpDialog(
-                onDismiss = { showHelpDialog = false },
-                onOpenImport = {
-                    showHelpDialog = false
-                    showImportDialog = true
-                }
+                onDismiss = { showHelpDialog = false }
             )
         }
 
@@ -252,6 +254,17 @@ fun MainScreen(
                 onCheck = { viewModel.checkDataUpdates() },
                 onUpdate = { viewModel.updateArmyData() },
                 onDismiss = { showDataDialog = false }
+            )
+        }
+
+        if (showResetConfirmDialog) {
+            ResetConfirmDialog(
+                onConfirm = {
+                    showResetConfirmDialog = false
+                    val token = viewModel.fullReset()
+                    if (token != null) showUndoSnackbar(fullResetMessage, token)
+                },
+                onDismiss = { showResetConfirmDialog = false }
             )
         }
     }

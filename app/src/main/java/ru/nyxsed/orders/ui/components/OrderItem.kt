@@ -55,10 +55,10 @@ fun OrderItem(
     val spentThumb = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
     val blocked = order.isBlocked
     val greyed = order.isSpent || blocked
-    val frameColor = if (blocked) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-    } else {
-        MaterialTheme.colorScheme.primary
+    val frameColor = when {
+        order.isSpecialFrame -> OrderColors.IrregularThumb
+        blocked -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+        else -> MaterialTheme.colorScheme.primary
     }
 
     val trackColor by animateColorAsState(
@@ -125,7 +125,11 @@ fun OrderItem(
                     .align(Alignment.Center),
                 fontSize = (height.value * 0.25f).coerceIn(9f, 13f).sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (greyed) 0.5f else 0.8f),
+                color = if (order.isSpecialFrame) {
+                    OrderColors.IrregularThumb.copy(alpha = if (greyed) 0.65f else 1f)
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = if (greyed) 0.5f else 0.8f)
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center

@@ -95,7 +95,7 @@ object ArmyImportPlanner {
             maxPoints = plan.maxPoints,
             units = plan.groups.flatMap { it.units }
         )
-        val initialLossOfLt = roster.units.any { it.isLieutenant && it.isUnavailable }
+    val initialLossOfLt = roster.units.any { it.isLieutenant && it.isUnavailable }
         return current.copy(
             groups = groups,
             commandTokens = AppState.initialCommandTokens(),

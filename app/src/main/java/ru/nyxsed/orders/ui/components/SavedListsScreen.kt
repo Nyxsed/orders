@@ -38,10 +38,10 @@ import ru.nyxsed.orders.R
 import ru.nyxsed.orders.model.SavedArmy
 
 enum class SavedListSort {
-    NEWEST,
-    OLDEST,
+    DATE,
     NAME,
-    POINTS
+    POINTS,
+    SECTORIAL
 }
 
 @Composable
@@ -49,14 +49,16 @@ fun SavedListsScreen(
     armies: List<SavedArmy>,
     onSelect: (SavedArmy) -> Unit,
     onDelete: (Long) -> Unit,
+    onImportClick: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var sortOrdinal by rememberSaveable { mutableIntStateOf(0) }
-    val sort = SavedListSort.entries.getOrElse(sortOrdinal) { SavedListSort.NEWEST }
+    var sortAscending by rememberSaveable { mutableStateOf(false) }
+    val sort = SavedListSort.entries.getOrElse(sortOrdinal) { SavedListSort.DATE }
 
-    val filtered = remember(armies, query, sort) {
+    val filtered = remember(armies, query, sort, sortAscending) {
         val q = query.trim()
         val matched = if (q.isEmpty()) {
             armies
@@ -68,10 +70,16 @@ fun SavedListsScreen(
             }
         }
         when (sort) {
-            SavedListSort.NEWEST -> matched.sortedByDescending { it.savedAt }
-            SavedListSort.OLDEST -> matched.sortedBy { it.savedAt }
+            SavedListSort.DATE -> if (sortAscending) {
+                matched.sortedBy { it.savedAt }
+            } else {
+                matched.sortedByDescending { it.savedAt }
+            }
             SavedListSort.NAME -> matched.sortedBy { it.name.lowercase() }
             SavedListSort.POINTS -> matched.sortedByDescending { it.maxPoints }
+            SavedListSort.SECTORIAL -> matched.sortedBy {
+                it.sectorialName.ifBlank { it.name }.lowercase()
+            }
         }
     }
 
@@ -105,12 +113,13 @@ fun SavedListsScreen(
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center
                 )
-                Text(
-                    text = "${armies.size}",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
+                TextButton(onClick = onImportClick) {
+                    Text(
+                        text = stringResource(R.string.import_army),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -129,16 +138,28 @@ fun SavedListsScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SavedListSort.entries.forEach { option ->
+                    val arrow = if (option == SavedListSort.DATE) {
+                        if (sortAscending) " ↑" else " ↓"
+                    } else {
+                        ""
+                    }
                     val label = when (option) {
-                        SavedListSort.NEWEST -> stringResource(R.string.saved_sort_newest)
-                        SavedListSort.OLDEST -> stringResource(R.string.saved_sort_oldest)
+                        SavedListSort.DATE -> stringResource(R.string.saved_sort_date) + arrow
                         SavedListSort.NAME -> stringResource(R.string.saved_sort_name)
                         SavedListSort.POINTS -> stringResource(R.string.saved_sort_points)
+                        SavedListSort.SECTORIAL -> stringResource(R.string.saved_sort_sectorial)
                     }
                     SortChip(
                         text = label,
                         selected = option == sort,
-                        onClick = { sortOrdinal = option.ordinal }
+                        onClick = {
+                            if (option == SavedListSort.DATE && sort == SavedListSort.DATE) {
+                                sortAscending = !sortAscending
+                            } else {
+                                sortOrdinal = option.ordinal
+                                if (option == SavedListSort.DATE) sortAscending = false
+                            }
+                        }
                     )
                 }
             }

@@ -180,6 +180,13 @@
     <string name="roster_loading_catalog">Загрузка данных юнитов…</string>
     <string name="roster_group_title">Группа %1$d — моделей: %2$d</string>
     <string name="roster_unknown_unit">Юнит #%1$d</string>
+    <string name="roster_search_label">Поиск юнита или кейворда</string>
+    <string name="roster_no_results">Юниты не найдены</string>
+    <string name="roster_weapons_toggle">Оружие (%1$d)</string>
+    <string name="weapon_profiles_count">профилей: %1$d</string>
+    <string name="reset_confirm_title">Сбросить партию?</string>
+    <string name="reset_confirm_text">Будут очищены все приказы, жетоны, раны, состояния, фаертимы и ростер.</string>
+    <string name="reset_confirm_action">Сбросить</string>
     <string name="roster_points_short">очк.</string>
     <string name="roster_wounds_label">Раны: %1$d / %2$d</string>
     <string name="roster_unknown_unit_hint">Этого юнита нет в локальном справочнике. Обновите данные или перегенерируйте справочник.</string>
@@ -191,7 +198,7 @@
     <string name="roster_casualties">Потери: %1$d / %2$d очк. (%3$d%%)</string>
     <string name="roster_lt_badge">LT</string>
     <string name="roster_action_clear">Очистить</string>
-    <string name="roster_action_appoint_lt">Назначить лейтенантом</string>
+    <string name="roster_action_appoint_lt">LT</string>
     <string name="roster_action_deploy">Высадился / раскрыт</string>
     <string name="roster_action_undeploy">Вернуть в резерв</string>
     <string name="roster_move_to_group">В группу %1$d</string>
@@ -199,6 +206,7 @@
     <string name="weapon_range_label">Дистанция (см): модификатор</string>
     <string name="weapon_range_row">≤ %1$d см: %2$s</string>
     <string name="weapon_keywords_label">Кейворды оружия</string>
+    <string name="weapon_traits_label">Свойства:</string>
     <string name="keyword_close">Закрыть</string>
     <string name="keyword_no_description">Краткое описание недоступно офлайн. Смотрите правила Infinity или откройте вики.</string>
     <string name="keyword_open_wiki">Открыть вики</string>
@@ -208,10 +216,10 @@
     <string name="saved_lists_back">Назад</string>
     <string name="saved_lists_search_label">Поиск: армия, секториал или юнит</string>
     <string name="saved_lists_no_results">Ничего не найдено</string>
-    <string name="saved_sort_newest">Новые</string>
-    <string name="saved_sort_oldest">Старые</string>
+    <string name="saved_sort_date">По дате</string>
     <string name="saved_sort_name">По имени</string>
     <string name="saved_sort_points">По очкам</string>
+    <string name="saved_sort_sectorial">По секториалу</string>
     <string name="data_update_title">Данные юнитов</string>
     <string name="data_update_current">Текущая версия: %1$s</string>
     <string name="data_update_latest">Последняя версия: %1$s</string>
@@ -231,7 +239,7 @@
     <string name="fireteam_create">Создать фаертим</string>
     <string name="fireteam_dissolve">Расформировать</string>
     <string name="fireteam_none">Фаертимы не созданы</string>
-    <string name="fireteam_limits">Лимиты: %1$s</string>
+    <string name="fireteam_limits">%1$s</string>
     <string name="fireteam_no_chart">Нет данных фаертимов для этого секториала</string>
     <string name="fireteam_choose_table">Шаблон фаертима</string>
     <string name="fireteam_choose_type">Тип</string>

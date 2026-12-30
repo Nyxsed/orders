@@ -177,7 +177,9 @@ fun MainScreen(
                 val catalogSnapshot = catalog
                 uiState.roster?.units?.associate { unit ->
                     val profile = catalogSnapshot?.unit(unit.member)
-                    val label = profile?.let { shortUnitName(it.unitName) } ?: "#${unit.unitId}"
+                    val label = profile?.optionName?.takeIf { it.isNotBlank() }
+                        ?: profile?.unitName
+                        ?: "#${unit.unitId}"
                     unit.id to label
                 }.orEmpty()
             }
@@ -297,14 +299,6 @@ fun MainScreen(
             )
         }
     }
-}
-
-private fun shortUnitName(fullName: String): String {
-    val base = fullName.substringBefore(',').trim().ifEmpty { fullName.trim() }
-    val words = base.split(Regex("\\s+")).filter { it.isNotBlank() }
-    var short = if (words.size > 2) words.take(2).joinToString(" ") else base
-    if (short.length > 20) short = short.take(19).trimEnd() + "…"
-    return short
 }
 
 private val ScreenPadding = 8.dp

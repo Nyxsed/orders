@@ -31,6 +31,9 @@ object ArmyImportPlanner {
         ncoLookup: (ArmyMember) -> Boolean = { false },
         chainOfCommandLookup: (ArmyMember) -> Boolean = { false },
         fireteamRestrictionLookup: (ArmyMember) -> Boolean = { false },
+        nwiDoggedLookup: (ArmyMember) -> Boolean = { false },
+        ftMasterLookup: (ArmyMember) -> Boolean = { false },
+        ftMasterTargetsLookup: (ArmyMember) -> List<String> = { emptyList() },
         lookup: (ArmyMember) -> OrderCounts?
     ): ArmyImportPlan {
         val groupsToImport = data.groups
@@ -66,7 +69,10 @@ object ArmyImportPlanner {
                     isOffTableDeployment = offTableLookup(member),
                     hasNco = ncoLookup(member),
                     hasChainOfCommand = chainOfCommandLookup(member),
-                    hasFireteamRestriction = fireteamRestrictionLookup(member)
+                    hasFireteamRestriction = fireteamRestrictionLookup(member),
+                    hasNwiOrDogged = nwiDoggedLookup(member),
+                    hasFtMaster = ftMasterLookup(member),
+                    ftMasterTargets = ftMasterTargetsLookup(member)
                 )
             }
             ArmyImportGroup(counts = counts, orderTypes = counts.toOrderTypes(), units = units)
@@ -93,7 +99,8 @@ object ArmyImportPlanner {
             sectorialId = plan.sectorialId,
             sectorialName = plan.sectorialName,
             maxPoints = plan.maxPoints,
-            units = plan.groups.flatMap { it.units }
+            units = plan.groups.flatMap { it.units },
+            sourceCode = plan.sourceCode.trim()
         )
     val initialLossOfLt = roster.units.any { it.isLieutenant && it.isUnavailable }
         return current.copy(

@@ -10,12 +10,17 @@ import ru.nyxsed.orders.model.ArmyCodeData
 import ru.nyxsed.orders.model.ArmyCombatGroup
 import ru.nyxsed.orders.model.ArmyImportPlanner
 import ru.nyxsed.orders.model.ArmyMember
+import ru.nyxsed.orders.model.FireteamType
 import ru.nyxsed.orders.model.OrderCounts
 import ru.nyxsed.orders.model.OrderType
+import ru.nyxsed.orders.model.RosterFireteam
+import ru.nyxsed.orders.model.RosterMechanicKind
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.changeRosterUnitState
 import ru.nyxsed.orders.model.changeRosterWounds
 import ru.nyxsed.orders.model.moveRosterUnitToGroup
+import ru.nyxsed.orders.model.setRosterMechanicRoll
+import ru.nyxsed.orders.model.syncRosterOrders
 
 class ArmyRosterTest {
 
@@ -231,6 +236,7 @@ class ArmyRosterTest {
         assertTrue(blockedOrders.all { !it.isSpent })
         val unit2 = restored.roster!!.units.first { it.id == 2 }
         assertTrue(unit2.isIsolated)
+        assertEquals("code", restored.roster!!.sourceCode)
         assertTrue(restored.groups[0].orders.any { it.type == OrderType.TACTICAL_AWARENESS && !it.isBlocked })
         assertEquals(2, restored.groups[1].orders.count { it.type == OrderType.IRREGULAR && !it.isBlocked })
     }
@@ -520,5 +526,96 @@ class ArmyRosterTest {
         assertEquals(0, nwiUnit.currentWounds)
         assertFalse(nwiUnit.isUnconscious)
         assertFalse(blocked(nwiDown, 0).any { it.sourceUnitId == unit2.id })
+    }
+
+    @Test
+    fun nwiDoggedUnitAutoEntersStateAtZeroWoundsAndFallsWhenToggledOff() {
+        val data = ArmyCodeData(
+            sectorialId = 501,
+            sectorialName = "nomads",
+            armyName = "NWI/Dogged",
+            maxPoints = 300,
+            groups = listOf(ArmyCombatGroup(1, false, listOf(member(1), member(2))))
+        )
+        val plan = ArmyImportPlanner.plan(
+            data = data,
+            sourceCode = "code",
+            nwiDoggedLookup = { it.unitId == 1 },
+            lookup = { OrderCounts(regular = 1) }
+        )
+        val state = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
+        val nwiId = state.roster!!.units.first { it.unitId == 1 }.id
+        val plainId = state.roster!!.units.first { it.unitId == 2 }.id
+        assertTrue(state.roster!!.units.first { it.id == nwiId }.hasNwiOrDogged)
+        assertFalse(state.roster!!.units.first { it.id == plainId }.hasNwiOrDogged)
+
+        val nwiZero = state.changeRosterWounds(nwiId, -1)
+        val nwiUnit = nwiZero.roster!!.units.first { it.id == nwiId }
+        assertEquals(0, nwiUnit.currentWounds)
+        assertTrue(nwiUnit.isNwi)
+        assertFalse(nwiUnit.isUnconscious)
+        assertTrue(nwiUnit.isActive)
+        assertFalse(blocked(nwiZero, 0).any { it.sourceUnitId == nwiId })
+
+        // Toggling NWI/Dogged off at 0 wounds triggers Out of action and blocks orders.
+        val fallen = nwiZero.changeRosterUnitState(nwiId, RosterStateAction.TOGGLE_NWI)
+        val fallenUnit = fallen.roster!!.units.first { it.id == nwiId }
+        assertFalse(fallenUnit.isNwi)
+        assertTrue(fallenUnit.isUnconscious)
+        assertTrue(blocked(fallen, 0).any { it.sourceUnitId == nwiId })
+
+        // Unit without NWI/Dogged still falls to Out of action at 0 wounds.
+        val plainZero = state.changeRosterWounds(plainId, -1)
+        assertTrue(plainZero.roster!!.units.first { it.id == plainId }.isUnconscious)
+    }
+
+    @Test
+    fun ftMasterInFireteamTurnsMembersIrregularOrdersRegular() {
+        val data = ArmyCodeData(
+            sectorialId = 501,
+            sectorialName = "nomads",
+            armyName = "FT Master",
+            maxPoints = 300,
+            groups = listOf(ArmyCombatGroup(1, false, listOf(member(1), member(2), member(3))))
+        )
+        val plan = ArmyImportPlanner.plan(
+            data = data,
+            sourceCode = "code",
+            ftMasterLookup = { it.unitId == 1 },
+            ftMasterTargetsLookup = { if (it.unitId == 1) listOf("OTHER") else emptyList() },
+            lookup = { OrderCounts(irregular = 1) }
+        )
+        val imported = ArmyImportPlanner.buildState(plan, AppState.createInitialState())
+        val units = imported.roster!!.units
+        val master = units.first { it.unitId == 1 }
+        val ally = units.first { it.unitId == 2 }
+        val outsider = units.first { it.unitId == 3 }
+        assertTrue(master.hasFtMaster)
+        assertEquals(listOf("OTHER"), master.ftMasterTargets)
+        assertTrue(imported.groups[0].orders.all { it.type == OrderType.IRREGULAR })
+
+        val team = RosterFireteam(1, FireteamType.DUO, "Team", 0, master.id, listOf(master.id, ally.id))
+        val synced = imported.copy(
+            roster = imported.roster!!.copy(fireteams = listOf(team))
+        ).syncRosterOrders()
+
+        assertTrue(synced.groups[0].orders.filter { it.sourceUnitId == master.id }.all { it.type == OrderType.REGULAR })
+        assertTrue(synced.groups[0].orders.filter { it.sourceUnitId == ally.id }.all { it.type == OrderType.REGULAR })
+        assertTrue(synced.groups[0].orders.filter { it.sourceUnitId == outsider.id }.all { it.type == OrderType.IRREGULAR })
+    }
+
+    @Test
+    fun mechanicRollsPersistAndRoundTrip() {
+        val state = importedState()
+        val unitId = state.roster!!.units.first().id
+        val updated = state
+            .setRosterMechanicRoll(unitId, RosterMechanicKind.BOOTY, 13)
+            .setRosterMechanicRoll(unitId, RosterMechanicKind.METACHEMISTRY, 17)
+        val restored = AppState.fromJson(updated.toJson())!!
+        val unit = restored.roster!!.units.first { it.id == unitId }
+        assertEquals(13, unit.bootyRoll)
+        assertEquals(17, unit.metachemistryRoll)
+        val cleared = restored.setRosterMechanicRoll(unitId, RosterMechanicKind.BOOTY, null)
+        assertEquals(null, cleared.roster!!.units.first { it.id == unitId }.bootyRoll)
     }
 }

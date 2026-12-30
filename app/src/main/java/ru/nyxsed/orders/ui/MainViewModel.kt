@@ -23,16 +23,20 @@ import ru.nyxsed.orders.model.ArmyDataUpdater
 import ru.nyxsed.orders.model.ArmyImportPlan
 import ru.nyxsed.orders.model.ArmyImportPlanner
 import ru.nyxsed.orders.model.ArmyOrdersTable
+import ru.nyxsed.orders.model.ArmyRoster
 import ru.nyxsed.orders.model.FireteamType
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.model.OrderType
 import ru.nyxsed.orders.model.RosterFireteam
+import ru.nyxsed.orders.model.RosterMechanicKind
 import ru.nyxsed.orders.model.RosterStateAction
 import ru.nyxsed.orders.model.SavedArmy
 import ru.nyxsed.orders.model.changeRosterUnitState
 import ru.nyxsed.orders.model.changeRosterWounds
 import ru.nyxsed.orders.model.moveRosterUnitToGroup
+import ru.nyxsed.orders.model.sanitizeFireteams
+import ru.nyxsed.orders.model.setRosterMechanicRoll
 import ru.nyxsed.orders.model.syncRosterOrders
 import ru.nyxsed.orders.model.validateFireteam
 import java.io.File
@@ -108,6 +112,7 @@ class MainViewModel(
             } finally {
                 _isLoaded.value = true
             }
+            enrichRosterFlags()
         }
         viewModelScope.launch(Dispatchers.IO) {
             val loaded = getCatalog()
@@ -115,7 +120,44 @@ class MainViewModel(
                 _catalog.value = loaded
                 _dataUpdateState.value = _dataUpdateState.value.copy(currentVersion = loaded.version)
                 enrichSavedArmyNames()
+                enrichRosterFlags()
             }
+        }
+    }
+
+    /** Adds catalog-derived flags to rosters saved by older app versions. */
+    private fun enrichRosterFlags() {
+        if (!_isLoaded.value) return
+        val catalog = cachedCatalog ?: return
+        val current = _uiState.value
+        val roster = current.roster ?: return
+        var changed = false
+        val updatedUnits = roster.units.map { unit ->
+            val profile = catalog.unit(unit.member) ?: return@map unit
+            val hasNwi = unit.hasNwiOrDogged || catalog.hasNwiOrDogged(profile)
+            val hasFtMaster = unit.hasFtMaster || catalog.hasFtMaster(profile)
+            val targets = if (unit.ftMasterTargets.isNotEmpty()) {
+                unit.ftMasterTargets
+            } else {
+                catalog.ftMasterTargets(profile)
+            }
+            if (hasNwi != unit.hasNwiOrDogged || hasFtMaster != unit.hasFtMaster ||
+                targets != unit.ftMasterTargets
+            ) {
+                changed = true
+                unit.copy(
+                    hasNwiOrDogged = hasNwi,
+                    hasFtMaster = hasFtMaster,
+                    ftMasterTargets = targets
+                )
+            } else {
+                unit
+            }
+        }
+        if (changed) {
+            updateState(
+                current.copy(roster = roster.copy(units = updatedUnits)).syncRosterOrders()
+            )
         }
     }
 
@@ -456,6 +498,18 @@ class MainViewModel(
                 fireteamRestrictionLookup = { member ->
                     val profile = catalog?.unit(member)
                     profile != null && catalog.hasFireteamRestriction(profile)
+                },
+                nwiDoggedLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile != null && catalog.hasNwiOrDogged(profile)
+                },
+                ftMasterLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile != null && catalog.hasFtMaster(profile)
+                },
+                ftMasterTargetsLookup = { member ->
+                    val profile = catalog?.unit(member)
+                    profile?.let { catalog.ftMasterTargets(it) }.orEmpty()
                 }
             )
         } catch (_: Exception) {
@@ -468,27 +522,30 @@ class MainViewModel(
         if (!_isLoaded.value) return null
         val currentState = _uiState.value
         val token = saveResetSnapshot(currentState)
-        updateState(ArmyImportPlanner.buildState(plan, currentState))
-        rememberSavedArmy(plan)
+        val imported = ArmyImportPlanner.buildState(plan, currentState)
+        val code = plan.sourceCode.trim()
+        val savedFireteams = _savedArmies.value.firstOrNull { it.code == code }?.fireteams.orEmpty()
+        val roster = imported.roster
+        val finalState = if (roster != null && savedFireteams.isNotEmpty()) {
+            imported.copy(
+                roster = sanitizeFireteams(roster.copy(fireteams = savedFireteams))
+            ).syncRosterOrders()
+        } else {
+            imported
+        }
+        updateState(finalState)
+        rememberSavedArmy(plan, finalState.roster?.fireteams.orEmpty())
         return token
     }
 
-    private fun rememberSavedArmy(plan: ArmyImportPlan) {
+    private fun rememberSavedArmy(
+        plan: ArmyImportPlan,
+        fireteams: List<RosterFireteam> = emptyList()
+    ) {
         val code = plan.sourceCode.trim()
         if (code.isEmpty()) return
         val now = System.currentTimeMillis()
-        val names = plan.groups
-            .flatMap { it.units }
-            .flatMap { unit ->
-                val profile = getCatalog()?.unit(unit.member)
-                listOfNotNull(
-                    profile?.unitName?.takeIf { it.isNotBlank() },
-                    profile?.optionName?.takeIf {
-                        it.isNotBlank() && !it.equals(profile.unitName, ignoreCase = true)
-                    }
-                )
-            }
-            .distinct()
+        val names = planUnitNames(plan)
         val saved = SavedArmy(
             id = now,
             name = plan.armyName ?: plan.sectorialName.ifBlank { "Army" },
@@ -497,9 +554,22 @@ class MainViewModel(
             sectorialName = plan.sectorialName,
             maxPoints = plan.maxPoints,
             savedAt = now,
-            unitNames = names
+            unitNames = names,
+            fireteams = fireteams
         )
         val updated = listOf(saved) + _savedArmies.value.filterNot { it.code == code }
+        _savedArmies.value = updated
+        persistSavedArmies(updated)
+    }
+
+    private fun updateSavedFireteams(roster: ArmyRoster) {
+        val code = roster.sourceCode.trim()
+        if (code.isEmpty()) return
+        val current = _savedArmies.value
+        val index = current.indexOfFirst { it.code == code }
+        if (index < 0) return
+        val updated = current.toMutableList()
+        updated[index] = updated[index].copy(fireteams = roster.fireteams)
         _savedArmies.value = updated
         persistSavedArmies(updated)
     }
@@ -572,13 +642,19 @@ class MainViewModel(
 
     fun changeRosterWounds(unitId: Int, delta: Int) {
         val currentState = _uiState.value
-        val newState = currentState.changeRosterWounds(unitId, delta)
+        val newState = currentState.changeRosterWounds(unitId, delta, cachedCatalog)
         if (newState != currentState) updateState(newState)
     }
 
     fun moveRosterUnitToGroup(unitId: Int, targetGroupIndex: Int) {
         val currentState = _uiState.value
         val newState = currentState.moveRosterUnitToGroup(unitId, targetGroupIndex)
+        if (newState != currentState) updateState(newState)
+    }
+
+    fun setRosterMechanicRoll(unitId: Int, kind: RosterMechanicKind, value: Int?) {
+        val currentState = _uiState.value
+        val newState = currentState.setRosterMechanicRoll(unitId, kind, value)
         if (newState != currentState) updateState(newState)
     }
 
@@ -612,7 +688,9 @@ class MainViewModel(
             leaderUnitId = leaderUnitId,
             memberUnitIds = memberUnitIds
         )
-        updateState(state.copy(roster = roster.copy(fireteams = roster.fireteams + team)))
+        val newRoster = roster.copy(fireteams = roster.fireteams + team)
+        updateState(state.copy(roster = newRoster).syncRosterOrders())
+        updateSavedFireteams(newRoster)
         return true
     }
 
@@ -620,11 +698,9 @@ class MainViewModel(
         val state = _uiState.value
         val roster = state.roster ?: return
         if (roster.fireteams.none { it.id == fireteamId }) return
-        updateState(
-            state.copy(
-                roster = roster.copy(fireteams = roster.fireteams.filterNot { it.id == fireteamId })
-            )
-        )
+        val newRoster = roster.copy(fireteams = roster.fireteams.filterNot { it.id == fireteamId })
+        updateState(state.copy(roster = newRoster).syncRosterOrders())
+        updateSavedFireteams(newRoster)
     }
 
     fun checkDataUpdates() {

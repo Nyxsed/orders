@@ -64,6 +64,7 @@ fun FireteamBuilderDialog(
     var selectedGroup by remember { mutableIntStateOf(0) }
     var selectedIds by remember { mutableStateOf<List<Int>>(emptyList()) }
     var leaderId by remember { mutableStateOf<Int?>(null) }
+    var showAutoHelper by remember { mutableStateOf(false) }
 
     val selectedTable = tables.firstOrNull { it.name == selectedTableName }
     val eligibleUnits = remember(roster, catalog, selectedTable, selectedGroup) {
@@ -132,6 +133,13 @@ fun FireteamBuilderDialog(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
+                    TextButton(onClick = { showAutoHelper = true }) {
+                        Text(
+                            text = stringResource(R.string.fireteam_auto_button),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.keyword_close))
                     }
@@ -216,10 +224,9 @@ fun FireteamBuilderDialog(
                             val selected = unit.id in selectedIds
                             val row = assignment.first
                             val profile = catalog.unit(unit.member)
-                            val name = profile?.let {
-                                if (it.optionName.isNotBlank()) "${it.unitName} — ${it.optionName}"
-                                else it.unitName
-                            } ?: "#${unit.unitId}"
+                            val name = profile?.optionName?.takeIf { it.isNotBlank() }
+                                ?: profile?.unitName
+                                ?: "#${unit.unitId}"
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -295,7 +302,10 @@ fun FireteamBuilderDialog(
                             selectedIds.forEach { id ->
                                 val unit = roster.units.firstOrNull { it.id == id } ?: return@forEach
                                 val profile = catalog.unit(unit.member)
-                                val name = shortFireteamUnitName(profile?.unitName ?: "#${unit.unitId}")
+                                val displayName = profile?.optionName?.takeIf { it.isNotBlank() }
+                                    ?: profile?.unitName
+                                    ?: "#${unit.unitId}"
+                                val name = shortFireteamUnitName(displayName)
                                 FireteamSelectChip(
                                     text = if (leaderId == id) "★ $name" else name,
                                     selected = leaderId == id,
@@ -339,6 +349,19 @@ fun FireteamBuilderDialog(
                 }
             }
         }
+    }
+
+    if (showAutoHelper) {
+        FireteamAutoDialog(
+            roster = roster,
+            catalog = catalog,
+            onCreate = onCreate,
+            onFinished = {
+                showAutoHelper = false
+                onDismiss()
+            },
+            onDismiss = { showAutoHelper = false }
+        )
     }
 }
 

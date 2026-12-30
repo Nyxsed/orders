@@ -41,7 +41,12 @@ class ArmyDataBuilderTest {
           "filters": {
             "type": [{"id": 6, "name": "SK"}],
             "category": [{"id": 3, "name": "Spec. Trained Troops"}],
-            "chars": [{"id": 1, "name": "Cube", "wiki": "https://wiki/Cube"}]
+            "chars": [{"id": 1, "name": "Cube", "wiki": "https://wiki/Cube"}],
+            "extras": [
+              {"id": 6, "name": "-3", "type": "TEXT"},
+              {"id": 8, "name": "+1B", "type": "TEXT"},
+              {"id": 22, "name": "+10", "type": "DISTANCE"}
+            ]
           },
           "units": [
             {
@@ -53,14 +58,14 @@ class ArmyDataBuilderTest {
                     {
                       "id": 1, "name": "ZEROS", "type": 6, "move": [10, 10],
                       "cc": 15, "bs": 11, "ph": 12, "wip": 13, "arm": 0, "bts": 0, "w": 1,
-                      "skills": [{"id": 28}], "chars": [1], "equip": [], "weapons": []
+                      "skills": [{"id": 28, "extra": [6]}], "chars": [1], "equip": [], "weapons": []
                     }
                   ],
                   "options": [
                     {
                       "id": 1, "name": "ZERO", "points": 19, "swc": "0",
                       "orders": [{"type": "REGULAR", "total": 1}, {"type": "TACTICAL", "total": 1}],
-                      "skills": [], "chars": [], "equip": [], "weapons": [{"id": 33}]
+                      "skills": [], "chars": [], "equip": [], "weapons": [{"id": 33, "extra": [8, 22]}]
                     }
                   ]
                 }
@@ -121,7 +126,7 @@ class ArmyDataBuilderTest {
             listOf(
                 "# version=1.0.0",
                 "[skills]",
-                "28|Mimetism|Existing description|https://wiki/Mimetism",
+                "28|Mimetism|Existing description|https://wiki/Mimetism|Существующее описание",
                 "[chars]",
                 "1|Cube|Existing cube description|",
                 "[weapon_props]",
@@ -143,6 +148,8 @@ class ArmyDataBuilderTest {
         assertEquals("Spec. Trained Troops", zero.categoryName)
         assertEquals(listOf(33), zero.weaponIds)
         assertEquals(listOf(28), zero.skillIds)
+        assertEquals(mapOf(28 to listOf("-3")), zero.skillExtras)
+        assertEquals(mapOf(33 to listOf("+1B", "+4\"")), zero.weaponExtras)
         assertEquals(listOf(1), zero.charIds)
         assertTrue(zero.stats.contains("MOV 10-10"))
 
@@ -156,6 +163,7 @@ class ArmyDataBuilderTest {
 
         // Descriptions from the previous catalog survive an update; new metadata names are used.
         assertEquals("Existing description", catalog.skills[28]?.description)
+        assertEquals("Существующее описание", catalog.skills[28]?.descriptionRu)
         assertEquals("Mimetism", catalog.skills[28]?.name)
         assertEquals("Existing cube description", catalog.chars[1]?.description)
         assertEquals("Existing prop description", catalog.weaponProp("Suppressive Fire")?.description)
@@ -179,6 +187,7 @@ class ArmyDataBuilderTest {
         val table = chart.regularTables().single()
         assertEquals("Test Fireteams", table.name)
         assertEquals(2, table.rows.size)
+        assertEquals("FTO", table.rows[1].comment)
         val wildcards = chart.wildcardRowsFor(table.name)
         assertEquals(1, wildcards.size)
         assertTrue(wildcards.single().isFto)

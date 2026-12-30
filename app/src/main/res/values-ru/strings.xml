@@ -173,6 +173,11 @@
     <!-- Вкладка ростера -->
     <string name="tab_orders">Приказы</string>
     <string name="tab_roster">Ростер</string>
+    <string name="tab_options">Опции</string>
+    <string name="options_title">Опции</string>
+    <string name="options_language">Язык</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_english">English</string>
     <string name="roster_title">Ростер</string>
     <string name="roster_saved_lists">Списки</string>
     <string name="roster_data">Данные</string>
@@ -192,7 +197,7 @@
     <string name="roster_unknown_unit_hint">Этого юнита нет в локальном справочнике. Обновите данные или перегенерируйте справочник.</string>
     <string name="roster_state_unconscious">ВЫБЫЛ</string>
     <string name="roster_state_isolated">ИЗОЛИРОВАН</string>
-    <string name="roster_state_nwi">NWI</string>
+    <string name="roster_state_nwi">NWI/Dogged</string>
     <string name="roster_state_offtable">HIDDEN / ДЕСАНТ</string>
     <string name="roster_state_deployed">ВЫСАДИЛСЯ / РАСКРЫТ</string>
     <string name="roster_casualties">Потери: %1$d / %2$d очк. (%3$d%%)</string>
@@ -202,10 +207,22 @@
     <string name="roster_action_deploy">Высадился / раскрыт</string>
     <string name="roster_action_undeploy">Вернуть в резерв</string>
     <string name="roster_move_to_group">В группу %1$d</string>
+    <string name="move_unit_title">Переместить бойца?</string>
+    <string name="move_unit_text">Переместить %1$s в группу %2$d?</string>
+    <string name="move_unit_token_note">Будет потрачен 1 командный токен.</string>
+    <string name="move_confirm_action">Переместить</string>
+    <string name="move_fireteam_disband_leader">Фаертим разорвётся: уходит его лидер.</string>
+    <string name="move_fireteam_disband_too_small">Фаертим разорвётся: останется %1$d участников, нужно минимум %2$d.</string>
+    <string name="move_fireteam_leave_team">Фаертим сохранится, но боец выйдет из него (останется %1$d).</string>
     <string name="weapon_ammo_label">Боеприпас</string>
     <string name="weapon_range_label">Дистанция (см): модификатор</string>
     <string name="weapon_range_row">≤ %1$d см: %2$s</string>
     <string name="weapon_keywords_label">Кейворды оружия</string>
+    <string name="weapon_stat_damage">УРОН</string>
+    <string name="weapon_stat_burst">Выстрелы</string>
+    <string name="weapon_stat_ammo">БОЕПР.</string>
+    <string name="weapon_stat_save">СПАС</string>
+    <string name="weapon_stat_savenum">СПАС #</string>
     <string name="weapon_traits_label">Свойства:</string>
     <string name="keyword_close">Закрыть</string>
     <string name="keyword_no_description">Краткое описание недоступно офлайн. Смотрите правила Infinity или откройте вики.</string>
@@ -262,8 +279,38 @@
     <string name="fireteam_error_not_allowed">%1$s не входит в этот шаблон</string>
     <string name="fireteam_error_row">%1$s: выбрано %2$d (нужно %3$d–%4$d)</string>
     <string name="fireteam_error_required">Обязателен хотя бы один: %1$s</string>
+    <string name="fireteam_auto_button">Автоподбор</string>
+    <string name="fireteam_auto_title">Варианты фаертимов</string>
+    <string name="fireteam_auto_hint">Легальные фаертимы из свободных бойцов: сначала CORE, затем HARIS, затем DUO.</string>
+    <string name="fireteam_auto_none">Нет доступных вариантов</string>
+    <string name="fireteam_auto_create">Создать выбранные (%1$d)</string>
+    <string name="fireteam_auto_step">Шаг %1$d из %2$d · %3$s</string>
+    <string name="fireteam_auto_back">Назад</string>
+    <string name="fireteam_auto_next">Далее</string>
+    <string name="fireteam_auto_save">Сохранить</string>
+    <string name="fireteam_auto_selected">Выбрано: %1$d</string>
 
     <string name="full_reset_done">Партия сброшена</string>
     <string name="undo">ОТМЕНИТЬ</string>
     <string name="group_empty_hint">Добавьте приказы кнопками +</string>
+
+    <!-- Таблица оружия / бонусы фаертимов / кубик механик -->
+    <string name="weapon_table_title">Оружие</string>
+    <string name="weapon_table_name">Оружие</string>
+    <string name="weapon_table_burst">B</string>
+    <string name="weapon_table_ps">PS</string>
+    <string name="weapon_table_sr">SR</string>
+    <string name="weapon_table_traits">Traits</string>
+    <string name="weapon_cc_cell">CC</string>
+    <string name="roster_compile_mechanics">Компиляция механик</string>
+    <string name="fireteam_bonus_format">FT lv%1$d: %2$s</string>
+    <string name="fireteam_level_format">Ур. %1$d</string>
+    <string name="mechanic_roll_d20">Бросить d20</string>
+    <string name="mechanic_manual_hint">Выберите результат вручную, если кидали живьём:</string>
+    <string name="mechanic_rolled">d20: %1$d</string>
+    <string name="mechanic_selected">Выбрано: %1$s</string>
+    <string name="mechanic_not_selected">Результат не выбран</string>
+    <string name="mechanic_result_line">%1$s: %2$s</string>
+    <string name="mechanic_open_dice">Открыть бросок d20</string>
+    <string name="mechanic_clear">Сбросить</string>
 </resources>

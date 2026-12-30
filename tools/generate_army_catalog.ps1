@@ -68,6 +68,44 @@ function Limit-Text([string]$text, [int]$maxLength = 520) {
     return $cut.TrimEnd() + '…'
 }
 
+function Format-ExtraName([string]$name, [string]$type) {
+    $clean = ((Sanitize $name) -replace '[~;]', ' ').Trim()
+    if ($type -ne 'DISTANCE') { return $clean }
+    $num = 0.0
+    $raw = $clean -replace '\+', ''
+    $parsed = [double]::TryParse($raw, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$num)
+    if (-not $parsed) { return $clean }
+    $inches = $num / 2.5
+    $rounded = [Math]::Round($inches)
+    if ([Math]::Abs($inches - $rounded) -lt 0.01) {
+        $str = [string][int]$rounded
+    } else {
+        $str = $inches.ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)
+    }
+    $prefix = if ($clean.StartsWith('+') -or $inches -gt 0) { '+' } else { '' }
+    return ($prefix + $str + '"')
+}
+
+function Add-ExtrasFromItems($items, $extraMap, $target) {
+    foreach ($item in @($items)) {
+        if ($null -eq $item -or $null -eq $item.id) { continue }
+        $id = [int]$item.id
+        $values = @()
+        foreach ($exId in @($item.extra)) {
+            if ($null -eq $exId) { continue }
+            $key = [int]$exId
+            if ($extraMap.ContainsKey($key)) { $values += $extraMap[$key] }
+        }
+        if ($values.Count -eq 0) { continue }
+        if (-not $target.ContainsKey($id)) {
+            $target[$id] = [System.Collections.Generic.SortedSet[string]]::new()
+        }
+        foreach ($v in $values) {
+            if ($v) { [void]$target[$id].Add([string]$v) }
+        }
+    }
+}
+
 function Get-ShortDescription([string]$wikitext, [int]$maxLength = 180) {
     $clean = Convert-WikiToText $wikitext
     if (-not $clean) { return '' }
@@ -192,6 +230,35 @@ function Fetch-WikiPages([string[]]$titles) {
 $meta = Invoke-RestMethod -Uri 'https://api.corvusbelli.com/army/infinity/en/metadata' -Headers $headers
 $factionIds = $meta.factions.id | Sort-Object -Unique
 
+# Preserve Russian keyword descriptions from the existing catalog when regenerating.
+$existingRuDescriptions = @{}
+if (Test-Path $OutPath) {
+    $currentSection = ''
+    foreach ($raw in [System.IO.File]::ReadAllLines($OutPath)) {
+        $line = $raw.Trim()
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        if ($line.StartsWith('[') -and $line.EndsWith(']')) {
+            $currentSection = $line.Substring(1, $line.Length - 2)
+            continue
+        }
+        $parts = $line -split '\|'
+        if ($currentSection -in @('chars', 'skills', 'equips', 'ammo')) {
+            if ($parts.Count -ge 5 -and $parts[4]) {
+                $existingRuDescriptions["$currentSection|$($parts[0])"] = $parts[4]
+            }
+        } elseif ($currentSection -eq 'weapon_props') {
+            if ($parts.Count -ge 3 -and $parts[2]) {
+                $existingRuDescriptions["weapon_props|$($parts[0])"] = $parts[2]
+            }
+        }
+    }
+}
+function Get-ExistingRu([string]$section, [string]$key) {
+    $lookup = "$section|$key"
+    if ($existingRuDescriptions.ContainsKey($lookup)) { return [string]$existingRuDescriptions[$lookup] }
+    return ''
+}
+
 $types = @{}
 $categories = @{}
 $chars = @{}
@@ -199,6 +266,8 @@ $units = @{}
 $versions = @{}
 $fireteamLimitLines = @()
 $fireteamTableLines = @()
+$unitSkillExtraLines = [System.Collections.Generic.List[string]]::new()
+$unitWeaponExtraLines = [System.Collections.Generic.List[string]]::new()
 
 foreach ($sectorialId in $factionIds) {
     $data = Invoke-RestMethod -Uri "https://api.corvusbelli.com/army/units/en/$sectorialId" -Headers $headers
@@ -206,6 +275,15 @@ foreach ($sectorialId in $factionIds) {
     foreach ($f in $data.filters.type) { if ($f.id -ne $null) { $types[[int]$f.id] = [string]$f.name } }
     foreach ($f in $data.filters.category) { if ($f.id -ne $null) { $categories[[int]$f.id] = [string]$f.name } }
     foreach ($f in $data.filters.chars) { if ($f.id -ne $null) { $chars[[int]$f.id] = @{ name = [string]$f.name; wiki = $f.wiki } } }
+
+    $extraMap = @{}
+    if ($data.filters.extras) {
+        foreach ($f in $data.filters.extras) {
+            if ($null -ne $f.id) {
+                $extraMap[[int]$f.id] = Format-ExtraName ([string]$f.name) ([string]$f.type)
+            }
+        }
+    }
 
     if ($data.fireteamChart) {
         $spec = $data.fireteamChart.spec
@@ -231,7 +309,8 @@ foreach ($sectorialId in $factionIds) {
                 $reqFlag = if ($r.required) { 1 } else { 0 }
                 $ftoText = "$($r.name) $($r.comment)"
                 $ftoFlag = if ($ftoText -match '(?i)\bFTO\b') { 1 } else { 0 }
-                $rows += "$slug~$rowName~$minVal~$maxVal~$reqFlag~$ftoFlag"
+                $rowComment = (Sanitize ([string]$r.comment)) -replace '[;~|]', ' '
+                $rows += "$slug~$rowName~$minVal~$maxVal~$reqFlag~$ftoFlag~$rowComment"
             }
             $fireteamTableLines += "$sectorialId|$tableName|$typesList|$($rows -join ';')"
         }
@@ -250,25 +329,43 @@ foreach ($sectorialId in $factionIds) {
         }
 
         $addUnit = {
-            param($key, $optionName, $points, $swc, $typeId, $categoryId, $profiles, $option)
+            param($key, $optionName, $points, $swc, $typeId, $categoryId, $profiles, $option, $extraMap)
             if ($units.ContainsKey($key)) { return }
             $primary = $profiles | Select-Object -First 1
             $skillIds = [System.Collections.Generic.SortedSet[int]]::new()
             $charIds = [System.Collections.Generic.SortedSet[int]]::new()
             $equipIds = [System.Collections.Generic.SortedSet[int]]::new()
             $weaponIds = [System.Collections.Generic.SortedSet[int]]::new()
+            $skillExtras = @{}
+            $weaponExtras = @{}
 
             foreach ($p in $profiles) {
                 foreach ($s in $p.skills) { if ($s.id -ne $null) { [void]$skillIds.Add([int]$s.id) } }
                 foreach ($c in $p.chars) { if ($c -ne $null) { [void]$charIds.Add([int]$c) } }
                 foreach ($e in $p.equip) { if ($e.id -ne $null) { [void]$equipIds.Add([int]$e.id) } }
                 foreach ($w in $p.weapons) { if ($w.id -ne $null) { [void]$weaponIds.Add([int]$w.id) } }
+                Add-ExtrasFromItems $p.skills $extraMap $skillExtras
+                Add-ExtrasFromItems $p.weapons $extraMap $weaponExtras
             }
             if ($option) {
                 foreach ($s in $option.skills) { if ($s.id -ne $null) { [void]$skillIds.Add([int]$s.id) } }
                 foreach ($c in $option.chars) { if ($c -ne $null) { [void]$charIds.Add([int]$c) } }
                 foreach ($e in $option.equip) { if ($e.id -ne $null) { [void]$equipIds.Add([int]$e.id) } }
                 foreach ($w in $option.weapons) { if ($w.id -ne $null) { [void]$weaponIds.Add([int]$w.id) } }
+                Add-ExtrasFromItems $option.skills $extraMap $skillExtras
+                Add-ExtrasFromItems $option.weapons $extraMap $weaponExtras
+            }
+            foreach ($kv in ($skillExtras.GetEnumerator() | Sort-Object { $_.Key })) {
+                $values = @($kv.Value)
+                if ($values.Count -gt 0) {
+                    $unitSkillExtraLines.Add("$key|$($kv.Key)|$($values -join '~')")
+                }
+            }
+            foreach ($kv in ($weaponExtras.GetEnumerator() | Sort-Object { $_.Key })) {
+                $values = @($kv.Value)
+                if ($values.Count -gt 0) {
+                    $unitWeaponExtraLines.Add("$key|$($kv.Key)|$($values -join '~')")
+                }
             }
 
             $stats = & $makeStats $primary
@@ -295,7 +392,7 @@ foreach ($sectorialId in $factionIds) {
                 if ($null -eq $o) { continue }
                 $key = "$($u.id)-$($pg.id)-$($o.id)"
                 $typeId = if ($profiles.Count -gt 0) { $profiles[0].type } else { $null }
-                & $addUnit $key $o.name $o.points $o.swc $typeId $pg.category $profiles $o
+                & $addUnit $key $o.name $o.points $o.swc $typeId $pg.category $profiles $o $extraMap
             }
         }
         foreach ($o in $u.options) {
@@ -305,7 +402,7 @@ foreach ($sectorialId in $factionIds) {
             if ($u.profileGroups.Count -gt 0) { $profiles = @($u.profileGroups[0].profiles) }
             $typeId = if ($profiles.Count -gt 0) { $profiles[0].type } else { $null }
             $categoryId = if ($u.profileGroups.Count -gt 0) { $u.profileGroups[0].category } else { $null }
-            & $addUnit $key $o.name $o.points $o.swc $typeId $categoryId $profiles $o
+            & $addUnit $key $o.name $o.points $o.swc $typeId $categoryId $profiles $o $extraMap
         }
     }
 }
@@ -459,26 +556,30 @@ $skillLines = @()
 foreach ($s in $meta.skills) {
     $desc = Get-KeywordDescriptionWithSearch $s.wiki $s.name
     $wiki = if ($s.wiki) { [string]$s.wiki } else { '' }
-    $skillLines += (@([string]$s.id, (Sanitize $s.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+    $ru = Sanitize (Get-ExistingRu 'skills' ([string]$s.id))
+    $skillLines += (@([string]$s.id, (Sanitize $s.name), (Sanitize $desc), (Sanitize $wiki), $ru) -join '|')
 }
 $equipLines = @()
 foreach ($e in $meta.equips) {
     $desc = Get-KeywordDescriptionWithSearch $e.wiki $e.name
     $wiki = if ($e.wiki) { [string]$e.wiki } else { '' }
-    $equipLines += (@([string]$e.id, (Sanitize $e.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+    $ru = Sanitize (Get-ExistingRu 'equips' ([string]$e.id))
+    $equipLines += (@([string]$e.id, (Sanitize $e.name), (Sanitize $desc), (Sanitize $wiki), $ru) -join '|')
 }
 $ammoLines = @()
 foreach ($a in $meta.ammunitions) {
     $desc = Get-KeywordDescriptionWithSearch $a.wiki $a.name
     $wiki = if ($a.wiki) { [string]$a.wiki } else { '' }
-    $ammoLines += (@([string]$a.id, (Sanitize $a.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+    $ru = Sanitize (Get-ExistingRu 'ammo' ([string]$a.id))
+    $ammoLines += (@([string]$a.id, (Sanitize $a.name), (Sanitize $desc), (Sanitize $wiki), $ru) -join '|')
 }
 $charLines = @()
 foreach ($id in ($chars.Keys | Sort-Object)) {
     $c = $chars[$id]
     $desc = Get-KeywordDescriptionWithSearch $c.wiki $c.name
     $wiki = if ($c.wiki) { [string]$c.wiki } else { '' }
-    $charLines += (@([string]$id, (Sanitize $c.name), (Sanitize $desc), (Sanitize $wiki)) -join '|')
+    $ru = Sanitize (Get-ExistingRu 'chars' ([string]$id))
+    $charLines += (@([string]$id, (Sanitize $c.name), (Sanitize $desc), (Sanitize $wiki), $ru) -join '|')
 }
 
 $allPropNames = @($meta.weapons | ForEach-Object { $_.properties } | Where-Object { $_ } | Sort-Object -Unique)
@@ -496,7 +597,9 @@ foreach ($p in $allPropNames) {
         }
     }
     if (-not $desc) { $desc = Get-KeywordDescriptionWithSearch '' ([string]$p) }
-    $propLines += (@((Sanitize ([string]$p)), (Sanitize $desc)) -join '|')
+    $propName = Sanitize ([string]$p)
+    $ru = Sanitize (Get-ExistingRu 'weapon_props' $propName)
+    $propLines += (@($propName, (Sanitize $desc), $ru) -join '|')
 }
 
 # ---------- Write catalog ----------
@@ -516,6 +619,8 @@ foreach ($id in ($categories.Keys | Sort-Object)) { [void]$sb.AppendLine("$id|$(
 [void]$sb.AppendLine('[weapons]'); $weaponLines | ForEach-Object { [void]$sb.AppendLine($_) }
 [void]$sb.AppendLine('[fireteam_limits]'); $fireteamLimitLines | ForEach-Object { [void]$sb.AppendLine($_) }
 [void]$sb.AppendLine('[fireteam_tables]'); $fireteamTableLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[unit_skill_extras]'); $unitSkillExtraLines | ForEach-Object { [void]$sb.AppendLine($_) }
+[void]$sb.AppendLine('[unit_weapon_extras]'); $unitWeaponExtraLines | ForEach-Object { [void]$sb.AppendLine($_) }
 [void]$sb.AppendLine('[units]')
 foreach ($key in ($units.Keys | Sort-Object)) { [void]$sb.AppendLine("$key|$($units[$key])") }
 

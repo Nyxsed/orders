@@ -3,7 +3,30 @@ package ru.nyxsed.orders.model
 enum class FireteamType {
     CORE,
     HARIS,
-    DUO
+    DUO;
+
+    val minMembers: Int
+        get() = when (this) {
+            DUO -> 2
+            HARIS -> 3
+            CORE -> 3
+        }
+}
+
+enum class FireteamMoveOutcome {
+    DISBAND_LEADER,
+    DISBAND_TOO_SMALL,
+    LEAVE_TEAM
+}
+
+fun RosterFireteam.moveOutcomeWhenRemoving(unitId: Int): FireteamMoveOutcome {
+    if (leaderUnitId == unitId) return FireteamMoveOutcome.DISBAND_LEADER
+    val remaining = (memberUnitIds.size - 1).coerceAtLeast(0)
+    return if (remaining < type.minMembers) {
+        FireteamMoveOutcome.DISBAND_TOO_SMALL
+    } else {
+        FireteamMoveOutcome.LEAVE_TEAM
+    }
 }
 
 data class FireteamUnitRow(
@@ -12,7 +35,9 @@ data class FireteamUnitRow(
     val min: Int,
     val max: Int,
     val required: Boolean,
-    val isFto: Boolean
+    val isFto: Boolean,
+    /** Raw chart comment, e.g. "(Fennec)" or "FTO (Undertow)"; bracket terms define shared fireteam units. */
+    val comment: String = ""
 )
 
 data class FireteamTable(
@@ -189,6 +214,63 @@ fun validateFireteam(
     return FireteamValidation(issues.distinct(), assignments)
 }
 
+private val BRACKET_TERMS = Regex("\\(([^)]*)\\)")
+
+private fun normalizeUnitKey(value: String): String =
+    value.trim().lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+internal fun bracketTerms(comment: String): List<String> =
+    BRACKET_TERMS.findAll(comment)
+        .flatMap { match -> match.groupValues[1].split(',').asSequence() }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+
+/**
+ * N5 Fireteam Level: number of troopers that belong to the same Unit.
+ * Troopers belong to the same Unit when they share the Unit name or the Fireteams Chart
+ * lists them with the same term between brackets (e.g. GRIFFIN (Fennec)).
+ */
+fun fireteamLevel(team: RosterFireteam, roster: ArmyRoster, catalog: ArmyCatalog): Int {
+    val members = team.memberUnitIds.mapNotNull { id -> roster.units.firstOrNull { it.id == id } }
+    if (members.isEmpty()) return 1
+    val chart = catalog.fireteamCharts[roster.sectorialId]
+    val table = chart?.tables?.firstOrNull { it.name == team.tableName }
+    val counts = HashMap<String, Int>()
+    members.forEach { unit ->
+        val entry = catalog.unit(unit.member)
+        val keys = LinkedHashSet<String>()
+        if (entry == null) {
+            keys.add("#${unit.unitId}")
+        } else {
+            normalizeUnitKey(entry.unitName).takeIf { it.isNotEmpty() }?.let(keys::add)
+            val row = if (chart != null && table != null) {
+                chart.assignmentFor(entry, table)?.first
+            } else {
+                null
+            }
+            if (row != null) {
+                normalizeUnitKey(row.name).takeIf { it.isNotEmpty() }?.let(keys::add)
+                bracketTerms(row.comment)
+                    .map(::normalizeUnitKey)
+                    .filter { it.isNotEmpty() }
+                    .forEach(keys::add)
+            }
+        }
+        keys.forEach { key -> counts[key] = (counts[key] ?: 0) + 1 }
+    }
+    return (counts.values.maxOrNull() ?: 1).coerceIn(1, 5)
+}
+
+/** Cumulative Fireteam bonuses for the given level (N5 Fireteams Module). */
+fun fireteamBonuses(level: Int): List<String> = buildList {
+    if (level >= 1) add("1 order activation")
+    if (level >= 2) add("BS Attack (+1 SD)")
+    if (level >= 3) add("+3 Discover, +1 Dodge")
+    if (level >= 4) add("+1 BS")
+    if (level >= 5) add("Sixth Sense")
+}
+
 /** Removes invalid members from fireteams and disbands broken fireteams after state/group changes. */
 fun sanitizeFireteams(roster: ArmyRoster): ArmyRoster {
     if (roster.fireteams.isEmpty()) return roster
@@ -201,7 +283,7 @@ fun sanitizeFireteams(roster: ArmyRoster): ArmyRoster {
             val unit = unitsById[id] ?: return@filter false
             unit.groupIndex == team.groupIndex && unit.isFireteamEligible
         }
-        if (members.size < 2 || team.leaderUnitId !in members) null else team.copy(memberUnitIds = members)
+        if (members.size < team.type.minMembers || team.leaderUnitId !in members) null else team.copy(memberUnitIds = members)
     }
     return if (cleaned == roster.fireteams) roster else roster.copy(fireteams = cleaned)
 }

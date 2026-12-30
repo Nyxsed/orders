@@ -29,9 +29,15 @@ data class RosterUnit(
     val hasNco: Boolean = false,
     val hasChainOfCommand: Boolean = false,
     val hasFireteamRestriction: Boolean = false,
+    val hasNwiOrDogged: Boolean = false,
+    val hasFtMaster: Boolean = false,
+    val ftMasterTargets: List<String> = emptyList(),
     val isIsolated: Boolean = false,
     val isNwi: Boolean = false,
-    val isUnconscious: Boolean = false
+    val isUnconscious: Boolean = false,
+    /** d20 result chosen for Booty / MetaChemistry (null = not rolled). */
+    val bootyRoll: Int? = null,
+    val metachemistryRoll: Int? = null
 ) {
     val member: ArmyMember get() = ArmyMember(0, unitId, profileGroupId, optionId)
 
@@ -84,7 +90,9 @@ data class ArmyRoster(
     val sectorialName: String,
     val maxPoints: Int,
     val units: List<RosterUnit>,
-    val fireteams: List<RosterFireteam> = emptyList()
+    val fireteams: List<RosterFireteam> = emptyList(),
+    /** Army code this roster was imported from (used to link fireteams with saved lists). */
+    val sourceCode: String = ""
 )
 
 private fun AppState.applyRosterChange(updatedRoster: ArmyRoster): AppState {
@@ -143,14 +151,12 @@ fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppS
 
     val updated = unit.apply(action)
     if (updated == unit) return this
-    var finalUnit = if (
-        action == RosterStateAction.TOGGLE_NWI &&
-        !updated.isNwi &&
-        updated.currentWounds == 0
-    ) {
-        updated.copy(isUnconscious = true)
-    } else {
-        updated
+    var finalUnit = when {
+        action == RosterStateAction.TOGGLE_NWI && updated.isNwi && updated.currentWounds == 0 ->
+            updated.copy(isUnconscious = false)
+        action == RosterStateAction.TOGGLE_NWI && !updated.isNwi && updated.currentWounds == 0 ->
+            updated.copy(isUnconscious = true)
+        else -> updated
     }
     // Reviving with the "Out of action" button at 0 wounds restores 1 wound.
     if (
@@ -166,7 +172,11 @@ fun AppState.changeRosterUnitState(unitId: Int, action: RosterStateAction): AppS
     return applyRosterChange(updatedRoster)
 }
 
-fun AppState.changeRosterWounds(unitId: Int, delta: Int): AppState {
+fun AppState.changeRosterWounds(
+    unitId: Int,
+    delta: Int,
+    catalog: ArmyCatalog? = null
+): AppState {
     val roster = roster ?: return this
     val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
     val oldWounds = unit.currentWounds
@@ -174,17 +184,47 @@ fun AppState.changeRosterWounds(unitId: Int, delta: Int): AppState {
     val newWounds = (oldWounds + delta).coerceIn(0, max)
     if (newWounds == oldWounds) return this
 
+    val supportsNwiDogged = unit.hasNwiOrDogged ||
+        (catalog?.unit(unit.member)?.let { catalog.hasNwiOrDogged(it) } == true)
     var updated = unit.copy(currentWounds = newWounds)
-    // 0 wounds -> out of action unless NWI is active; healing from 0 revives.
+    // 0 wounds -> out of action; troopers with NWI/Dogged automatically enter that state instead.
     if (newWounds == 0 && !unit.isNwi) {
-        updated = updated.copy(isUnconscious = true)
+        updated = if (supportsNwiDogged) {
+            updated.copy(isNwi = true, isUnconscious = false)
+        } else {
+            updated.copy(isUnconscious = true)
+        }
     } else if (oldWounds == 0 && newWounds > 0) {
-        updated = updated.copy(isUnconscious = false)
+        updated = updated.copy(isUnconscious = false, isNwi = false)
     }
     val updatedRoster = roster.copy(
         units = roster.units.map { if (it.id == unitId) updated else it }
     )
     return applyRosterChange(updatedRoster)
+}
+
+enum class RosterMechanicKind {
+    BOOTY,
+    METACHEMISTRY
+}
+
+fun AppState.setRosterMechanicRoll(
+    unitId: Int,
+    kind: RosterMechanicKind,
+    value: Int?
+): AppState {
+    val roster = roster ?: return this
+    val unit = roster.units.firstOrNull { it.id == unitId } ?: return this
+    val normalized = value?.coerceIn(1, 20)
+    val updated = when (kind) {
+        RosterMechanicKind.BOOTY -> unit.copy(bootyRoll = normalized)
+        RosterMechanicKind.METACHEMISTRY -> unit.copy(metachemistryRoll = normalized)
+    }
+    if (updated == unit) return this
+    val updatedRoster = roster.copy(
+        units = roster.units.map { if (it.id == unitId) updated else it }
+    )
+    return copy(roster = updatedRoster)
 }
 
 fun AppState.moveRosterUnitToGroup(unitId: Int, targetGroupIndex: Int): AppState {
@@ -232,12 +272,27 @@ fun AppState.syncRosterOrders(): AppState {
         0
     }
 
+    // FT Master makes every member of its Fireteam Regular during the Order Count.
+    val ftMasterTeamMemberIds = buildSet {
+        roster.fireteams.forEach { team ->
+            val hasMaster = team.memberUnitIds.any { id ->
+                roster.units.firstOrNull { it.id == id }?.hasFtMaster == true
+            }
+            if (hasMaster) addAll(team.memberUnitIds)
+        }
+    }
+
     var nextId = nextOrderId
     val newGroups = List(ArmyImportPlanner.MAX_GROUPS) { groupIndex ->
         val existingGroup = groups.getOrNull(groupIndex)
         val orders = mutableListOf<Order>()
         roster.units.filter { it.groupIndex == groupIndex }.forEach { unit ->
-            val baseTypes = unit.orders.toOrderTypes().toMutableList()
+            val rawTypes = unit.orders.toOrderTypes()
+            val baseTypes = (if (unit.id in ftMasterTeamMemberIds) {
+                rawTypes.map { if (it == OrderType.IRREGULAR) OrderType.REGULAR else it }
+            } else {
+                rawTypes
+            }).toMutableList()
             if (ncoUnit != null) {
                 baseTypes.removeAll { it == OrderType.LIEUTENANT }
             }
@@ -302,12 +357,24 @@ internal fun rosterToJson(roster: ArmyRoster): JSONObject {
         obj.put("hasNco", unit.hasNco)
         obj.put("hasChainOfCommand", unit.hasChainOfCommand)
         obj.put("hasFireteamRestriction", unit.hasFireteamRestriction)
+        obj.put("hasNwiOrDogged", unit.hasNwiOrDogged)
+        obj.put("hasFtMaster", unit.hasFtMaster)
+        if (unit.ftMasterTargets.isNotEmpty()) {
+            val targetsArray = JSONArray()
+            unit.ftMasterTargets.forEach { targetsArray.put(it) }
+            obj.put("ftMasterTargets", targetsArray)
+        }
         obj.put("isIsolated", unit.isIsolated)
         obj.put("isNwi", unit.isNwi)
         obj.put("isUnconscious", unit.isUnconscious)
+        unit.bootyRoll?.let { obj.put("bootyRoll", it) }
+        unit.metachemistryRoll?.let { obj.put("metachemistryRoll", it) }
         unitsArray.put(obj)
     }
     json.put("units", unitsArray)
+    if (roster.sourceCode.isNotBlank()) {
+        json.put("sourceCode", roster.sourceCode)
+    }
 
     val teamsArray = JSONArray()
     roster.fireteams.forEach { team ->
@@ -331,6 +398,15 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
     val units = (0 until unitsArray.length()).map { i ->
         val obj = unitsArray.getJSONObject(i)
         val maxWounds = obj.optInt("maxWounds", 1).coerceAtLeast(1)
+        val targetsArray = obj.optJSONArray("ftMasterTargets")
+        val ftMasterTargets = if (targetsArray != null) {
+            (0 until targetsArray.length()).map { idx -> targetsArray.optString(idx) }
+                .filter { it.isNotBlank() }
+        } else {
+            emptyList()
+        }
+        fun nullableInt(name: String): Int? =
+            if (obj.has(name) && !obj.isNull(name)) obj.optInt(name) else null
         RosterUnit(
             id = obj.optInt("id", i + 1),
             groupIndex = obj.optInt("groupIndex", 0),
@@ -345,10 +421,15 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
             hasNco = obj.optBoolean("hasNco", false),
             hasChainOfCommand = obj.optBoolean("hasChainOfCommand", false),
             hasFireteamRestriction = obj.optBoolean("hasFireteamRestriction", false),
+            hasNwiOrDogged = obj.optBoolean("hasNwiOrDogged", false),
+            hasFtMaster = obj.optBoolean("hasFtMaster", false),
+            ftMasterTargets = ftMasterTargets,
             isIsolated = obj.optBoolean("isIsolated", false),
             isNwi = obj.optBoolean("isNwi", false),
             // Backward compatibility: older versions stored "isDead" separately.
-            isUnconscious = obj.optBoolean("isUnconscious", false) || obj.optBoolean("isDead", false)
+            isUnconscious = obj.optBoolean("isUnconscious", false) || obj.optBoolean("isDead", false),
+            bootyRoll = nullableInt("bootyRoll")?.takeIf { it in 1..20 },
+            metachemistryRoll = nullableInt("metachemistryRoll")?.takeIf { it in 1..20 }
         )
     }
     val fireteamsArray = json.optJSONArray("fireteams") ?: JSONArray()
@@ -374,7 +455,8 @@ internal fun rosterFromJson(json: JSONObject): ArmyRoster {
         sectorialName = json.optString("sectorialName", ""),
         maxPoints = json.optInt("maxPoints", 0),
         units = units,
-        fireteams = fireteams
+        fireteams = fireteams,
+        sourceCode = json.optString("sourceCode", "")
     )
 }
 

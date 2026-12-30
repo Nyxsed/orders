@@ -1,5 +1,6 @@
 package ru.nyxsed.orders.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -40,6 +42,7 @@ import ru.nyxsed.orders.ui.components.GroupSectionDefaults
 import ru.nyxsed.orders.ui.components.HelpDialog
 import ru.nyxsed.orders.ui.components.ImportArmyDialog
 import ru.nyxsed.orders.ui.components.MainTabBar
+import ru.nyxsed.orders.ui.components.OptionsScreen
 import ru.nyxsed.orders.ui.components.ResetConfirmDialog
 import ru.nyxsed.orders.ui.components.RosterScreen
 import ru.nyxsed.orders.ui.components.SavedListsScreen
@@ -58,9 +61,12 @@ fun MainScreen(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showListsScreen by remember { mutableStateOf(false) }
+    var showOptionsScreen by remember { mutableStateOf(false) }
     var showDataDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val currentLanguage = AppLocale.current(context)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val fullResetMessage = stringResource(R.string.full_reset_done)
@@ -95,6 +101,7 @@ fun MainScreen(
     if (!isLoaded) return
 
     if (showListsScreen) {
+        BackHandler { showListsScreen = false }
         SavedListsScreen(
             armies = savedArmies,
             onSelect = { army ->
@@ -111,6 +118,25 @@ fun MainScreen(
             },
             onBack = { showListsScreen = false }
         )
+        return
+    }
+
+    if (showOptionsScreen) {
+        BackHandler { showOptionsScreen = false }
+        OptionsScreen(
+            currentLanguage = currentLanguage,
+            onSelectLanguage = { language -> AppLocale.setLanguage(context, language) },
+            onDataClick = { showDataDialog = true },
+            onBack = { showOptionsScreen = false }
+        )
+        if (showDataDialog) {
+            DataUpdateDialog(
+                state = dataUpdateState,
+                onCheck = { viewModel.checkDataUpdates() },
+                onUpdate = { viewModel.updateArmyData() },
+                onDismiss = { showDataDialog = false }
+            )
+        }
         return
     }
 
@@ -223,8 +249,11 @@ fun MainScreen(
                     viewModel.addRosterFireteam(type, table, group, leader, members)
                 },
                 onFireteamRemove = { viewModel.removeRosterFireteam(it) },
+                onMechanicSelect = { unitId, kind, value ->
+                    viewModel.setRosterMechanicRoll(unitId, kind, value)
+                },
                 onSavedListsClick = { showListsScreen = true },
-                onDataClick = { showDataDialog = true },
+                onOptionsClick = { showOptionsScreen = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

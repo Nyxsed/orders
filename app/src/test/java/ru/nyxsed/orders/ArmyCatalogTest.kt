@@ -21,13 +21,17 @@ class ArmyCatalogTest {
                 "[categories]",
                 "2|Line Troops",
                 "[skills]",
-                "10|Mimetism|Short description|https://wiki/Mimetism",
+                "10|Mimetism|Short description|https://wiki/Mimetism|Краткое описание",
                 "[chars]",
                 "3|Regular|Order pool|",
                 "[weapons]",
                 "5|Combi Rifle|WEAPON|3|7|ARM|1|N||40:+3;80:-3|Suppressive Fire;CC",
                 "[weapon_props]",
                 "CC|Close combat only",
+                "[unit_skill_extras]",
+                "100-1-2|10|-3",
+                "[unit_weapon_extras]",
+                "100-1-2|5|+1B~PS=5",
                 "[units]",
                 "100-1-2|Trooper|Rifle|25|0.5|1|2|MOV 4-4 · ARM 1|10|3||5"
             ).asSequence()
@@ -45,6 +49,9 @@ class ArmyCatalogTest {
         assertEquals(listOf(10), unit.skillIds)
         assertEquals(listOf(3), unit.charIds)
         assertEquals(listOf(5), unit.weaponIds)
+        assertEquals(mapOf(10 to listOf("-3")), unit.skillExtras)
+        assertEquals(mapOf(5 to listOf("+1B", "PS=5")), unit.weaponExtras)
+        assertEquals("Mimetism(-3)", catalog.skillDisplayName(unit, 10))
 
         assertEquals("Mimetism", catalog.skills[10]?.name)
         assertEquals("https://wiki/Mimetism", catalog.skills[10]?.wiki)
@@ -54,6 +61,8 @@ class ArmyCatalogTest {
         assertEquals(listOf("Suppressive Fire", "CC"), weapon.properties)
         assertEquals("Close combat only", catalog.weaponProp("cc")?.description)
         assertEquals("Short description", catalog.skills[10]?.description)
+        assertEquals("Краткое описание", catalog.skills[10]?.descriptionFor("ru"))
+        assertEquals("Short description", catalog.skills[10]?.descriptionFor("en"))
     }
 
     @Test

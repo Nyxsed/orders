@@ -22,8 +22,13 @@ data class WeaponProfile(
 data class KeywordEntry(
     val name: String,
     val description: String,
-    val wiki: String = ""
-)
+    val wiki: String = "",
+    /** Russian rule description; empty when no translation is bundled yet. */
+    val descriptionRu: String = ""
+) {
+    fun descriptionFor(language: String): String =
+        if (language == "ru") descriptionRu.ifBlank { description } else description.ifBlank { descriptionRu }
+}
 
 data class UnitCatalogEntry(
     val key: String,
@@ -38,7 +43,11 @@ data class UnitCatalogEntry(
     val charIds: List<Int>,
     val equipIds: List<Int>,
     val weaponIds: List<Int>,
-    val unitSlug: String = ""
+    val unitSlug: String = "",
+    /** Extra parameters per skill id (e.g. Mimetism -> ["-3"], FT Master -> ["Morlocks, Zellenkriegers"]). */
+    val skillExtras: Map<Int, List<String>> = emptyMap(),
+    /** Extra modifiers per weapon id (e.g. +1B, SR-1, PS=5). */
+    val weaponExtras: Map<Int, List<String>> = emptyMap()
 ) {
     val displayName: String
         get() = if (optionName.isNotBlank() && !optionName.equals(unitName, ignoreCase = true)) {
@@ -83,6 +92,12 @@ class ArmyCatalog(
 
     fun weaponProp(name: String): KeywordEntry? = weaponProps[name.lowercase()]
 
+    /** All profiles of the first weapon with the given name (used for Booty weapon rewards). */
+    fun weaponProfilesByName(name: String): List<WeaponProfile> =
+        weapons.values.firstOrNull { profiles ->
+            profiles.any { it.name.equals(name, ignoreCase = true) }
+        }.orEmpty()
+
     fun hasOffTableDeployment(entry: UnitCatalogEntry): Boolean =
         entry.skillIds.any { id ->
             val name = skills[id]?.name?.lowercase() ?: return@any false
@@ -107,7 +122,50 @@ class ArmyCatalog(
                 name.contains("combat jump")
         }
 
+    fun skillExtras(entry: UnitCatalogEntry, skillId: Int): List<String> =
+        entry.skillExtras[skillId].orEmpty()
+
+    /** Skill name with its API extras, e.g. "Mimetism(-3)" or "FT Master(Fusiliers)". */
+    fun skillDisplayName(entry: UnitCatalogEntry, skillId: Int): String {
+        val base = skills[skillId]?.name ?: return ""
+        val extras = skillExtras(entry, skillId)
+        return formatKeywordWithExtras(base, extras)
+    }
+
+    fun hasNwiOrDogged(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { id ->
+            val name = skills[id]?.name?.lowercase() ?: return@any false
+            name == "no wound incapacitation" || name == "dogged"
+        }
+
+    fun hasFtMaster(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { skills[it]?.name.equals("FT Master", ignoreCase = true) }
+
+    /** Unit names listed in brackets after FT Master, from the API extras. */
+    fun ftMasterTargets(entry: UnitCatalogEntry): List<String> {
+        val skillId = entry.skillIds.firstOrNull {
+            skills[it]?.name.equals("FT Master", ignoreCase = true)
+        } ?: return emptyList()
+        return skillExtras(entry, skillId)
+            .flatMap { it.split(',') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun hasXVisor(entry: UnitCatalogEntry): Boolean =
+        entry.equipIds.any { id ->
+            val name = equips[id]?.name?.lowercase() ?: return@any false
+            name == "x visor" || name == "x-visor"
+        }
+
+    fun hasBsAttackSkill(entry: UnitCatalogEntry): Boolean =
+        entry.skillIds.any { skills[it]?.name.equals("BS Attack", ignoreCase = true) }
+
     companion object {
+        fun formatKeywordWithExtras(baseName: String, extras: List<String>): String =
+            if (extras.isEmpty()) baseName else "$baseName(${extras.joinToString(", ")})"
+
         fun fromLines(lines: Sequence<String>): ArmyCatalog {
             var version = ""
             var section = ""
@@ -122,6 +180,8 @@ class ArmyCatalog(
             val units = HashMap<String, UnitCatalogEntry>()
             val fireteamLimits = HashMap<Int, MutableMap<FireteamType, Int>>()
             val fireteamTables = HashMap<Int, MutableList<FireteamTable>>()
+            val unitSkillExtras = HashMap<String, MutableMap<Int, MutableList<String>>>()
+            val unitWeaponExtras = HashMap<String, MutableMap<Int, MutableList<String>>>()
 
             lines.forEach { rawLine ->
                 val line = rawLine.trim()
@@ -152,7 +212,8 @@ class ArmyCatalog(
                         val entry = KeywordEntry(
                             name = parts.getOrNull(1).orEmpty(),
                             description = parts.getOrNull(2).orEmpty(),
-                            wiki = parts.getOrNull(3).orEmpty()
+                            wiki = parts.getOrNull(3).orEmpty(),
+                            descriptionRu = parts.getOrNull(4).orEmpty()
                         )
                         when (section) {
                             "chars" -> chars[id] = entry
@@ -166,7 +227,8 @@ class ArmyCatalog(
                         if (name.isNotEmpty()) {
                             weaponProps[name.lowercase()] = KeywordEntry(
                                 name = name,
-                                description = parts.getOrNull(1).orEmpty()
+                                description = parts.getOrNull(1).orEmpty(),
+                                descriptionRu = parts.getOrNull(2).orEmpty()
                             )
                         }
                     }
@@ -235,11 +297,26 @@ class ArmyCatalog(
                                     min = row[2].toIntOrNull() ?: 0,
                                     max = row[3].toIntOrNull() ?: 0,
                                     required = row[4] == "1",
-                                    isFto = row[5] == "1"
+                                    isFto = row[5] == "1",
+                                    comment = row.getOrNull(6).orEmpty()
                                 )
                             }
                         fireteamTables.getOrPut(sectorialId) { mutableListOf() }
                             .add(FireteamTable(name = name, types = types, rows = rows))
+                    }
+                    "unit_skill_extras", "unit_weapon_extras" -> {
+                        val key = parts.getOrNull(0).orEmpty()
+                        val itemId = parts.getOrNull(1)?.toIntOrNull() ?: return@forEach
+                        if (key.isEmpty()) return@forEach
+                        val extras = parts.getOrNull(2).orEmpty()
+                            .split('~')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        if (extras.isEmpty()) return@forEach
+                        val target = if (section == "unit_skill_extras") unitSkillExtras else unitWeaponExtras
+                        val list = target.getOrPut(key) { LinkedHashMap() }
+                            .getOrPut(itemId) { mutableListOf() }
+                        extras.forEach { if (it !in list) list.add(it) }
                     }
                     "units" -> {
                         val key = parts.getOrNull(0).orEmpty()
@@ -276,6 +353,20 @@ class ArmyCatalog(
                 )
             }
 
+            val unitsWithExtras = units.mapValues { (key, entry) ->
+                val skillExtras = unitSkillExtras[key]
+                    ?.mapValues { (_, values) -> values.toList() }
+                    .orEmpty()
+                val weaponExtras = unitWeaponExtras[key]
+                    ?.mapValues { (_, values) -> values.toList() }
+                    .orEmpty()
+                if (skillExtras.isEmpty() && weaponExtras.isEmpty()) {
+                    entry
+                } else {
+                    entry.copy(skillExtras = skillExtras, weaponExtras = weaponExtras)
+                }
+            }
+
             return ArmyCatalog(
                 version = version,
                 types = types,
@@ -286,7 +377,7 @@ class ArmyCatalog(
                 ammo = ammo,
                 weaponProps = weaponProps,
                 weapons = weapons.mapValues { it.value.toList() },
-                units = units,
+                units = unitsWithExtras,
                 fireteamCharts = fireteamCharts
             )
         }

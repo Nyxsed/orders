@@ -26,6 +26,14 @@ data class OrderCounts(
         lieutenant = lieutenant - other.lieutenant
     )
 
+    fun countOf(type: OrderType): Int = when (type) {
+        OrderType.REGULAR -> regular
+        OrderType.IRREGULAR -> irregular
+        OrderType.IMPETUOUS -> impetuous
+        OrderType.TACTICAL_AWARENESS -> tactical
+        OrderType.LIEUTENANT -> lieutenant
+    }
+
     fun isZero(): Boolean =
         regular == 0 && irregular == 0 && impetuous == 0 && tactical == 0 && lieutenant == 0
 

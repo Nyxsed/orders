@@ -3,6 +3,7 @@ package ru.nyxsed.orders.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,266 +39,462 @@ import androidx.compose.ui.unit.sp
 import ru.nyxsed.orders.model.DeploymentLayoutType
 import ru.nyxsed.orders.model.MapMarkerType
 import ru.nyxsed.orders.model.MissionMapSpec
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-private val DzPlayerAFill = Color(0x381E88E5)
-private val DzPlayerAStroke = Color(0xFF1E88E5)
-private val DzPlayerBFill = Color(0x38E53935)
-private val DzPlayerBStroke = Color(0xFFE53935)
-private val ExclusionFill = Color(0x28FF9800)
-private val ExclusionStroke = Color(0xFFE65100)
-private val CenterBoxFill = Color(0x33455A64)
-private val CenterBoxStroke = Color(0xFF455A64)
-private val SectorFill = Color(0x186A1B9A)
-private val SectorStroke = Color(0xFF8E24AA)
-private val GridLineColor = Color(0x2278909C)
-private val CenterLineColor = Color(0x8878909C)
+enum class TablePointsTier(
+    val label: String,
+    val widthInches: Float,
+    val heightInches: Float
+) {
+    P150("150 P", 24f, 32f),
+    P200_250("200 / 250 P", 32f, 48f),
+    P300_PLUS("300+ P", 48f, 48f);
+
+    val sizeCaption: String
+        get() = "${widthInches.toInt()}\" × ${heightInches.toInt()}\""
+
+    fun scaledDzDepth(baseDepth300: Int, layout: DeploymentLayoutType): Float = when (layout) {
+        DeploymentLayoutType.CORNER_RADIUS -> when (this) {
+            P150 -> 12f
+            P200_250 -> 20f
+            P300_PLUS -> baseDepth300.toFloat()
+        }
+        DeploymentLayoutType.EDGES, DeploymentLayoutType.CROSSING_LINES -> when (this) {
+            P150 -> if (baseDepth300 >= 16) 10f else 8f
+            P200_250 -> baseDepth300.toFloat()
+            P300_PLUS -> baseDepth300.toFloat()
+        }
+    }
+
+    fun scaleX(x300: Float): Float = x300 * (widthInches / 48f)
+
+    fun scaleY(y300: Float): Float = y300 * (heightInches / 48f)
+
+    companion object {
+        fun defaultForPoints(maxPoints: Int?): TablePointsTier = when {
+            maxPoints == null || maxPoints <= 0 -> P300_PLUS
+            maxPoints <= 150 -> P150
+            maxPoints <= 250 -> P200_250
+            else -> P300_PLUS
+        }
+    }
+}
+
+private val DzPlayerAFill = Color(0xFFEF7D1A)
+private val DzPlayerBFill = Color(0xFF1B5E20)
+private val TableBaseFill = Color(0xFFE5E1D3)
+private val ExclusionHatch = Color(0xAAE53935)
+private val ExclusionFill = Color(0x28E53935)
+private val CenterBoxFill = Color(0x44455A64)
+private val CenterBoxStroke = Color(0xFF37474F)
+private val SectorFill = Color(0x227B1FA2)
+private val SectorStroke = Color(0xFF7B1FA2)
+private val GridLineColor = Color(0x26546E7A)
+private val CenterLineColor = Color(0xAA8D1B1B)
 
 private fun markerColor(type: MapMarkerType): Color = when (type) {
-    MapMarkerType.ANTENNA -> Color(0xFF00897B)
+    MapMarkerType.ANTENNA -> Color(0xFFF9A825)
     MapMarkerType.CONSOLE -> Color(0xFF1E88E5)
-    MapMarkerType.BEACON -> Color(0xFFF57C00)
+    MapMarkerType.BEACON -> Color(0xFFE65100)
     MapMarkerType.PROTOTYPE -> Color(0xFF8E24AA)
     MapMarkerType.PANOPLY -> Color(0xFF6D4C41)
-    MapMarkerType.TECH_COFFIN -> Color(0xFF546E7A)
-    MapMarkerType.CIVILIAN -> Color(0xFF43A047)
+    MapMarkerType.TECH_COFFIN -> Color(0xFF455A64)
+    MapMarkerType.CIVILIAN -> Color(0xFF2E7D32)
     MapMarkerType.ALPHA_INFECTED -> Color(0xFFD32F2F)
     MapMarkerType.TURRET -> Color(0xFFC62828)
     MapMarkerType.ZONE -> Color(0xFF7B1FA2)
 }
 
+private fun formatInches(value: Float): String {
+    val rounded = (value * 10f).roundToInt() / 10f
+    return if (abs(rounded - rounded.roundToInt()) < 0.05f) {
+        "${rounded.roundToInt()}\""
+    } else {
+        "${rounded}\""
+    }
+}
+
 /**
- * Compact 48×48" tactical deployment diagram drawn offline with Compose Canvas.
+ * Tactical deployment diagram with a 150 P / 200-250 P / 300+ P switcher
+ * and inch callout bars on the left and bottom edges, matching official ITS layouts.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MissionDeploymentMap(
     spec: MissionMapSpec,
     language: String,
+    rosterMaxPoints: Int? = null,
     modifier: Modifier = Modifier
 ) {
-    val surfaceBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-    val borderColor = MaterialTheme.colorScheme.outlineVariant
-    val labelTextColor = MaterialTheme.colorScheme.onSurface
-    val dzLabelA = if (language == "ru") "DZ A" else "DZ A"
-    val dzLabelB = if (language == "ru") "DZ B" else "DZ B"
-    val ezLabel = if (language == "ru") "Зона искл. 4\"" else "4\" Excl. Zone"
-    val deadZoneLabel = if (language == "ru") "Dead Zone" else "Dead Zone"
+    val defaultTier = TablePointsTier.defaultForPoints(rosterMaxPoints)
+    var selectedTierOrdinal by rememberSaveable(rosterMaxPoints) {
+        mutableIntStateOf(defaultTier.ordinal)
+    }
+    val tier = TablePointsTier.entries.getOrElse(selectedTierOrdinal) { TablePointsTier.P300_PLUS }
+
+    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+    val calloutColor = MaterialTheme.colorScheme.onSurface
+    val dzLabelA = if (language == "ru") "ЗОНА ДЕПЛОЯ A" else "DEPLOYMENT ZONE A"
+    val dzLabelB = if (language == "ru") "ЗОНА ДЕПЛОЯ B" else "DEPLOYMENT ZONE B"
+    val ezLabel = if (language == "ru") "Зона искл. (4\")" else "Exclusion Zone (4\")"
+    val deadZoneLabel = "Dead Zone"
+
+    val tableAspect = tier.widthInches / tier.heightInches
+    // Extra space for left & bottom inch callouts.
+    val canvasAspect = (tableAspect * 1.05f).coerceIn(0.75f, 1.15f)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Points-tier switcher: 150 P | 200 / 250 P | 300+ P
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TablePointsTier.entries.forEach { option ->
+                val selected = option == tier
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .clickable { selectedTierOrdinal = option.ordinal }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = option.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = option.sizeCaption,
+                            fontSize = 9.sp,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Table + external inch dimension callouts
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.76f)
+                .fillMaxWidth(if (tier == TablePointsTier.P300_PLUS) 0.96f else 0.82f)
                 .align(Alignment.CenterHorizontally)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(surfaceBg)
-                .border(1.5.dp, borderColor, RoundedCornerShape(8.dp))
+                .aspectRatio(canvasAspect)
         ) {
             Canvas(modifier = Modifier.matchParentSize()) {
-                val w = size.width
-                val h = size.height
-                val scaleX = w / 48f
-                val scaleY = h / 48f
-                val dashed = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                val leftMargin = 34.dp.toPx()
+                val bottomMargin = 28.dp.toPx()
+                val topPad = 4.dp.toPx()
+                val rightPad = 6.dp.toPx()
 
-                // Subtle 12" grid
-                for (inch in listOf(12f, 24f, 36f)) {
-                    drawLine(GridLineColor, Offset(inch * scaleX, 0f), Offset(inch * scaleX, h), strokeWidth = 1f)
-                    drawLine(GridLineColor, Offset(0f, inch * scaleY), Offset(w, inch * scaleY), strokeWidth = 1f)
-                }
+                val availW = (size.width - leftMargin - rightPad).coerceAtLeast(1f)
+                val availH = (size.height - topPad - bottomMargin).coerceAtLeast(1f)
 
-                // Deployment Zones
-                when (spec.layout) {
-                    DeploymentLayoutType.EDGES -> {
-                        val d = spec.dzDepthInches.toFloat()
-                        // Top = Player B, Bottom = Player A
-                        drawRect(DzPlayerBFill, Offset(0f, 0f), Size(w, d * scaleY))
-                        drawLine(DzPlayerBStroke, Offset(0f, d * scaleY), Offset(w, d * scaleY), strokeWidth = 2.5f)
+                val pxPerInch = minOf(availW / tier.widthInches, availH / tier.heightInches)
+                val tableW = tier.widthInches * pxPerInch
+                val tableH = tier.heightInches * pxPerInch
+                val tableLeft = leftMargin + (availW - tableW) / 2f
+                val tableTop = topPad + (availH - tableH) / 2f
+                val tableRight = tableLeft + tableW
+                val tableBottom = tableTop + tableH
 
-                        drawRect(DzPlayerAFill, Offset(0f, (48f - d) * scaleY), Size(w, d * scaleY))
-                        drawLine(DzPlayerAStroke, Offset(0f, (48f - d) * scaleY), Offset(w, (48f - d) * scaleY), strokeWidth = 2.5f)
+                fun xPx(inch: Float): Float = tableLeft + inch * pxPerInch
+                fun yPx(inch: Float): Float = tableTop + inch * pxPerInch
+
+                val dashed = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                val dzDepth = tier.scaledDzDepth(spec.dzDepthInches, spec.layout)
+                val halfH = tier.heightInches / 2f
+                val halfW = tier.widthInches / 2f
+
+                // Clip all table-interior drawing to the board rectangle
+                clipRect(tableLeft, tableTop, tableRight, tableBottom) {
+                    // Base table surface
+                    drawRect(TableBaseFill, Offset(tableLeft, tableTop), Size(tableW, tableH))
+
+                    // Subtle grid lines every 12" (or 8" on 150P)
+                    val step = if (tier == TablePointsTier.P150) 8f else 12f
+                    var gx = step
+                    while (gx < tier.widthInches) {
+                        drawLine(GridLineColor, Offset(xPx(gx), tableTop), Offset(xPx(gx), tableBottom), strokeWidth = 1f)
+                        gx += step
                     }
-                    DeploymentLayoutType.CORNER_RADIUS -> {
-                        val r = spec.dzDepthInches.toFloat()
-                        val rx = r * scaleX
-                        val ry = r * scaleY
-                        // Top-left corner (Player B)
-                        drawArc(
-                            color = DzPlayerBFill,
-                            startAngle = 0f,
-                            sweepAngle = 90f,
-                            useCenter = true,
-                            topLeft = Offset(-rx, -ry),
-                            size = Size(rx * 2f, ry * 2f)
-                        )
-                        drawArc(
-                            color = DzPlayerBStroke,
-                            startAngle = 0f,
-                            sweepAngle = 90f,
-                            useCenter = false,
-                            topLeft = Offset(-rx, -ry),
-                            size = Size(rx * 2f, ry * 2f),
-                            style = Stroke(width = 2.5f)
-                        )
-                        // Bottom-right corner (Player A)
-                        drawArc(
-                            color = DzPlayerAFill,
-                            startAngle = 180f,
-                            sweepAngle = 90f,
-                            useCenter = true,
-                            topLeft = Offset(w - rx, h - ry),
-                            size = Size(rx * 2f, ry * 2f)
-                        )
-                        drawArc(
-                            color = DzPlayerAStroke,
-                            startAngle = 180f,
-                            sweepAngle = 90f,
-                            useCenter = false,
-                            topLeft = Offset(w - rx, h - ry),
-                            size = Size(rx * 2f, ry * 2f),
-                            style = Stroke(width = 2.5f)
-                        )
+                    var gy = step
+                    while (gy < tier.heightInches) {
+                        drawLine(GridLineColor, Offset(tableLeft, yPx(gy)), Offset(tableRight, yPx(gy)), strokeWidth = 1f)
+                        gy += step
                     }
-                    DeploymentLayoutType.CROSSING_LINES -> {
-                        // Top rear DZ (B: 0..12), Dead Zone (12..20), Strip A (20..24), Strip B (24..28), Dead Zone (28..36), Bottom rear DZ (A: 36..48)
-                        drawRect(DzPlayerBFill, Offset(0f, 0f), Size(w, 12f * scaleY))
-                        drawLine(DzPlayerBStroke, Offset(0f, 12f * scaleY), Offset(w, 12f * scaleY), strokeWidth = 2f)
 
-                        drawRect(ExclusionFill, Offset(0f, 12f * scaleY), Size(w, 8f * scaleY))
-                        drawRect(DzPlayerAFill, Offset(0f, 20f * scaleY), Size(w, 4f * scaleY))
-                        drawRect(DzPlayerBFill, Offset(0f, 24f * scaleY), Size(w, 4f * scaleY))
-                        drawRect(ExclusionFill, Offset(0f, 28f * scaleY), Size(w, 8f * scaleY))
+                    // Deployment Zones
+                    when (spec.layout) {
+                        DeploymentLayoutType.EDGES -> {
+                            // Top = Zone A (Orange), Bottom = Zone B (Green), matching official ITS diagrams
+                            drawRect(DzPlayerAFill, Offset(tableLeft, tableTop), Size(tableW, dzDepth * pxPerInch))
+                            drawLine(borderColor, Offset(tableLeft, yPx(dzDepth)), Offset(tableRight, yPx(dzDepth)), strokeWidth = 2f)
 
-                        drawRect(DzPlayerAFill, Offset(0f, 36f * scaleY), Size(w, 12f * scaleY))
-                        drawLine(DzPlayerAStroke, Offset(0f, 36f * scaleY), Offset(w, 36f * scaleY), strokeWidth = 2f)
+                            drawRect(DzPlayerBFill, Offset(tableLeft, yPx(tier.heightInches - dzDepth)), Size(tableW, dzDepth * pxPerInch))
+                            drawLine(borderColor, Offset(tableLeft, yPx(tier.heightInches - dzDepth)), Offset(tableRight, yPx(tier.heightInches - dzDepth)), strokeWidth = 2f)
+                        }
+                        DeploymentLayoutType.CORNER_RADIUS -> {
+                            val rPx = dzDepth * pxPerInch
+                            // Top-left corner (Zone A)
+                            drawArc(
+                                color = DzPlayerAFill,
+                                startAngle = 0f,
+                                sweepAngle = 90f,
+                                useCenter = true,
+                                topLeft = Offset(tableLeft - rPx, tableTop - rPx),
+                                size = Size(rPx * 2f, rPx * 2f)
+                            )
+                            drawArc(
+                                color = borderColor,
+                                startAngle = 0f,
+                                sweepAngle = 90f,
+                                useCenter = false,
+                                topLeft = Offset(tableLeft - rPx, tableTop - rPx),
+                                size = Size(rPx * 2f, rPx * 2f),
+                                style = Stroke(width = 2f)
+                            )
+                            // Bottom-right corner (Zone B)
+                            drawArc(
+                                color = DzPlayerBFill,
+                                startAngle = 180f,
+                                sweepAngle = 90f,
+                                useCenter = true,
+                                topLeft = Offset(tableRight - rPx, tableBottom - rPx),
+                                size = Size(rPx * 2f, rPx * 2f)
+                            )
+                            drawArc(
+                                color = borderColor,
+                                startAngle = 180f,
+                                sweepAngle = 90f,
+                                useCenter = false,
+                                topLeft = Offset(tableRight - rPx, tableBottom - rPx),
+                                size = Size(rPx * 2f, rPx * 2f),
+                                style = Stroke(width = 2f)
+                            )
+                        }
+                        DeploymentLayoutType.CROSSING_LINES -> {
+                            val stripDepth = if (tier == TablePointsTier.P150) 3f else 4f
+                            val deadTopStart = dzDepth
+                            val deadTopEnd = halfH - stripDepth
+                            val deadBotStart = halfH + stripDepth
+                            val deadBotEnd = tier.heightInches - dzDepth
+
+                            drawRect(DzPlayerAFill, Offset(tableLeft, tableTop), Size(tableW, dzDepth * pxPerInch))
+                            drawRect(ExclusionFill, Offset(tableLeft, yPx(deadTopStart)), Size(tableW, (deadTopEnd - deadTopStart) * pxPerInch))
+                            drawRect(DzPlayerBFill.copy(alpha = 0.75f), Offset(tableLeft, yPx(deadTopEnd)), Size(tableW, stripDepth * pxPerInch))
+                            drawRect(DzPlayerAFill.copy(alpha = 0.75f), Offset(tableLeft, yPx(halfH)), Size(tableW, stripDepth * pxPerInch))
+                            drawRect(ExclusionFill, Offset(tableLeft, yPx(deadBotStart)), Size(tableW, (deadBotEnd - deadBotStart) * pxPerInch))
+                            drawRect(DzPlayerBFill, Offset(tableLeft, yPx(deadBotEnd)), Size(tableW, dzDepth * pxPerInch))
+                        }
                     }
-                }
 
-                // Sectors (Battleground: three 8" bands from 12..20, 20..28, 28..36)
-                if (spec.showSectors) {
-                    for (yStart in listOf(12f, 20f, 28f)) {
+                    // Sectors (Battleground: three equal bands between DZs)
+                    if (spec.showSectors) {
+                        val playH = tier.heightInches - dzDepth * 2f
+                        val bandH = playH / 3f
+                        for (i in 0 until 3) {
+                            val yStart = dzDepth + i * bandH
+                            drawRect(SectorFill, Offset(tableLeft, yPx(yStart)), Size(tableW, bandH * pxPerInch))
+                            drawLine(SectorStroke, Offset(tableLeft, yPx(yStart)), Offset(tableRight, yPx(yStart)), strokeWidth = 1.5f, pathEffect = dashed)
+                        }
+                    }
+
+                    // Quadrants (Superiority)
+                    if (spec.showQuadrants) {
+                        drawLine(SectorStroke, Offset(xPx(halfW), tableTop), Offset(xPx(halfW), tableBottom), strokeWidth = 2f, pathEffect = dashed)
+                        drawLine(SectorStroke, Offset(tableLeft, yPx(halfH)), Offset(tableRight, yPx(halfH)), strokeWidth = 2f, pathEffect = dashed)
+                    }
+
+                    // 4" Exclusion Zone band with diagonal hatch lines
+                    if (spec.exclusionZone) {
+                        val ezTop = yPx(halfH - 4f)
+                        val ezBot = yPx(halfH + 4f)
+                        val ezH = ezBot - ezTop
+                        drawRect(ExclusionFill, Offset(tableLeft, ezTop), Size(tableW, ezH))
+                        clipRect(tableLeft, ezTop, tableRight, ezBot) {
+                            val hatchStep = 7.dp.toPx()
+                            var hx = tableLeft - ezH
+                            while (hx < tableRight + ezH) {
+                                drawLine(
+                                    color = ExclusionHatch,
+                                    start = Offset(hx, ezBot),
+                                    end = Offset(hx + ezH, ezTop),
+                                    strokeWidth = 1.2f
+                                )
+                                hx += hatchStep
+                            }
+                        }
+                    }
+
+                    // Centerline
+                    if (spec.diagonalCenterline || spec.layout == DeploymentLayoutType.CORNER_RADIUS) {
+                        drawLine(CenterLineColor, Offset(tableRight, tableTop), Offset(tableLeft, tableBottom), strokeWidth = 1.5f, pathEffect = dashed)
+                    } else {
+                        drawLine(CenterLineColor, Offset(tableLeft, yPx(halfH)), Offset(tableRight, yPx(halfH)), strokeWidth = 1.8f)
+                    }
+
+                    // Central Server Room / Launching Tower
+                    if (spec.centerBoxSizeInches > 0) {
+                        val boxSize = if (tier == TablePointsTier.P150) spec.centerBoxSizeInches * 0.75f else spec.centerBoxSizeInches.toFloat()
+                        val half = boxSize / 2f
                         drawRect(
-                            color = SectorFill,
-                            topLeft = Offset(0f, yStart * scaleY),
-                            size = Size(w, 8f * scaleY)
+                            CenterBoxFill,
+                            Offset(xPx(halfW - half), yPx(halfH - half)),
+                            Size(boxSize * pxPerInch, boxSize * pxPerInch)
                         )
-                        drawLine(
-                            color = SectorStroke,
-                            start = Offset(0f, yStart * scaleY),
-                            end = Offset(w, yStart * scaleY),
-                            strokeWidth = 1.5f,
-                            pathEffect = dashed
+                        drawRect(
+                            CenterBoxStroke,
+                            Offset(xPx(halfW - half), yPx(halfH - half)),
+                            Size(boxSize * pxPerInch, boxSize * pxPerInch),
+                            style = Stroke(width = 2f)
                         )
                     }
-                    drawLine(
-                        color = SectorStroke,
-                        start = Offset(0f, 36f * scaleY),
-                        end = Offset(w, 36f * scaleY),
-                        strokeWidth = 1.5f,
-                        pathEffect = dashed
-                    )
+
+                    // Markers: ZONE circles first, then point icons
+                    val zoneMarkers = spec.markers.filter { it.type == MapMarkerType.ZONE }
+                    val pointMarkers = spec.markers.filter { it.type != MapMarkerType.ZONE }
+
+                    zoneMarkers.forEach { m ->
+                        val cx = xPx(tier.scaleX(m.x))
+                        val cy = yPx(tier.scaleY(m.y))
+                        val radius = 3.5f * pxPerInch
+                        drawCircle(color = SectorFill, radius = radius, center = Offset(cx, cy))
+                        drawCircle(color = SectorStroke, radius = radius, center = Offset(cx, cy), style = Stroke(width = 1.6f))
+                    }
+
+                    val markerTextPaint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = 8.5f * density
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        color = android.graphics.Color.WHITE
+                    }
+
+                    pointMarkers.forEach { m ->
+                        val cx = xPx(tier.scaleX(m.x))
+                        val cy = yPx(tier.scaleY(m.y))
+                        val r = 7.5f * density
+                        drawCircle(color = markerColor(m.type), radius = r, center = Offset(cx, cy))
+                        drawCircle(color = Color.White, radius = r, center = Offset(cx, cy), style = Stroke(width = 1.4f))
+                        val textOffset = (markerTextPaint.descent() + markerTextPaint.ascent()) / 2f
+                        drawContext.canvas.nativeCanvas.drawText(m.type.shortCode, cx, cy - textOffset, markerTextPaint)
+                    }
+
+                    // DZ text labels inside zones
+                    val dzTextPaint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = (if (tier == TablePointsTier.P150) 8.5f else 10f) * density
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        color = android.graphics.Color.WHITE
+                    }
+                    val dzTextOffset = (dzTextPaint.descent() + dzTextPaint.ascent()) / 2f
+
+                    when (spec.layout) {
+                        DeploymentLayoutType.EDGES -> {
+                            drawContext.canvas.nativeCanvas.drawText(dzLabelA, xPx(halfW), yPx(dzDepth / 2f) - dzTextOffset, dzTextPaint)
+                            drawContext.canvas.nativeCanvas.drawText(dzLabelB, xPx(halfW), yPx(tier.heightInches - dzDepth / 2f) - dzTextOffset, dzTextPaint)
+                        }
+                        DeploymentLayoutType.CORNER_RADIUS -> {
+                            val labelA = "DZ A (${formatInches(dzDepth)})"
+                            val labelB = "DZ B (${formatInches(dzDepth)})"
+                            drawContext.canvas.nativeCanvas.drawText(labelA, xPx(dzDepth * 0.42f), yPx(dzDepth * 0.35f) - dzTextOffset, dzTextPaint)
+                            drawContext.canvas.nativeCanvas.drawText(labelB, xPx(tier.widthInches - dzDepth * 0.42f), yPx(tier.heightInches - dzDepth * 0.35f) - dzTextOffset, dzTextPaint)
+                        }
+                        DeploymentLayoutType.CROSSING_LINES -> {
+                            drawContext.canvas.nativeCanvas.drawText(dzLabelA, xPx(halfW), yPx(dzDepth / 2f) - dzTextOffset, dzTextPaint)
+                            drawContext.canvas.nativeCanvas.drawText(dzLabelB, xPx(halfW), yPx(tier.heightInches - dzDepth / 2f) - dzTextOffset, dzTextPaint)
+                            val dzDarkPaint = android.graphics.Paint(dzTextPaint).apply {
+                                color = android.graphics.Color.argb(200, 120, 40, 10)
+                                textSize = 8.5f * density
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(deadZoneLabel, xPx(halfW), yPx(dzDepth + (halfH - dzDepth - 4f) / 2f), dzDarkPaint)
+                            drawContext.canvas.nativeCanvas.drawText(deadZoneLabel, xPx(halfW), yPx(halfH + 4f + (halfH - dzDepth - 4f) / 2f), dzDarkPaint)
+                        }
+                    }
                 }
 
-                // Quadrants (Superiority)
-                if (spec.showQuadrants) {
-                    drawLine(SectorStroke, Offset(24f * scaleX, 0f), Offset(24f * scaleX, h), strokeWidth = 2f, pathEffect = dashed)
-                    drawLine(SectorStroke, Offset(0f, 24f * scaleY), Offset(w, 24f * scaleY), strokeWidth = 2f, pathEffect = dashed)
-                }
+                // Crisp outer table border
+                drawRect(borderColor, Offset(tableLeft, tableTop), Size(tableW, tableH), style = Stroke(width = 2.2f))
 
-                // 4" Exclusion Zone around centerline (20"..28")
-                if (spec.exclusionZone) {
-                    drawRect(
-                        color = ExclusionFill,
-                        topLeft = Offset(0f, 20f * scaleY),
-                        size = Size(w, 8f * scaleY)
-                    )
-                    drawLine(ExclusionStroke, Offset(0f, 20f * scaleY), Offset(w, 20f * scaleY), strokeWidth = 1.5f, pathEffect = dashed)
-                    drawLine(ExclusionStroke, Offset(0f, 28f * scaleY), Offset(w, 28f * scaleY), strokeWidth = 1.5f, pathEffect = dashed)
-                }
-
-                // Centerline
-                if (spec.diagonalCenterline || spec.layout == DeploymentLayoutType.CORNER_RADIUS) {
-                    drawLine(CenterLineColor, Offset(w, 0f), Offset(0f, h), strokeWidth = 1.5f, pathEffect = dashed)
-                } else {
-                    drawLine(CenterLineColor, Offset(0f, 24f * scaleY), Offset(w, 24f * scaleY), strokeWidth = 1.5f, pathEffect = dashed)
-                }
-
-                // Center Server Room / Launching Tower
-                if (spec.centerBoxSizeInches > 0) {
-                    val half = spec.centerBoxSizeInches / 2f
-                    val left = (24f - half) * scaleX
-                    val top = (24f - half) * scaleY
-                    val boxW = spec.centerBoxSizeInches * scaleX
-                    val boxH = spec.centerBoxSizeInches * scaleY
-                    drawRect(CenterBoxFill, Offset(left, top), Size(boxW, boxH))
-                    drawRect(CenterBoxStroke, Offset(left, top), Size(boxW, boxH), style = Stroke(width = 2.5f))
-                }
-
-                // Markers (draw ZONE circles first so icons sit on top)
-                val zoneMarkers = spec.markers.filter { it.type == MapMarkerType.ZONE }
-                val pointMarkers = spec.markers.filter { it.type != MapMarkerType.ZONE }
-
-                zoneMarkers.forEach { m ->
-                    val cx = m.x * scaleX
-                    val cy = m.y * scaleY
-                    val radius = 4.5f * scaleX
-                    drawCircle(color = SectorFill, radius = radius, center = Offset(cx, cy))
-                    drawCircle(color = SectorStroke, radius = radius, center = Offset(cx, cy), style = Stroke(width = 1.8f, pathEffect = dashed))
-                }
-
-                val textPaint = android.graphics.Paint().apply {
+                // --- External Inch Dimension Callouts (Left & Bottom edges) ---
+                val calloutPaint = android.graphics.Paint().apply {
                     isAntiAlias = true
-                    textAlign = android.graphics.Paint.Align.CENTER
                     textSize = 9.5f * density
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    color = android.graphics.Color.WHITE
-                }
-
-                pointMarkers.forEach { m ->
-                    val cx = m.x * scaleX
-                    val cy = m.y * scaleY
-                    val r = 9f * density
-                    val col = markerColor(m.type)
-                    drawCircle(color = col, radius = r, center = Offset(cx, cy))
-                    drawCircle(color = Color.White, radius = r, center = Offset(cx, cy), style = Stroke(width = 1.5f))
-                    val textOffset = (textPaint.descent() + textPaint.ascent()) / 2f
-                    drawContext.canvas.nativeCanvas.drawText(m.type.shortCode, cx, cy - textOffset, textPaint)
-                }
-
-                // Dimension & DZ labels
-                val labelPaint = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    textAlign = android.graphics.Paint.Align.CENTER
-                    textSize = 10f * density
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
                     color = android.graphics.Color.argb(
-                        (labelTextColor.alpha * 255).toInt(),
-                        (labelTextColor.red * 255).toInt(),
-                        (labelTextColor.green * 255).toInt(),
-                        (labelTextColor.blue * 255).toInt()
+                        (calloutColor.alpha * 255).toInt(),
+                        (calloutColor.red * 255).toInt(),
+                        (calloutColor.green * 255).toInt(),
+                        (calloutColor.blue * 255).toInt()
                     )
                 }
+                val barStroke = 2f * density
+                val gap = 6.dp.toPx()
 
-                when (spec.layout) {
-                    DeploymentLayoutType.EDGES -> {
-                        val d = spec.dzDepthInches
-                        drawContext.canvas.nativeCanvas.drawText("$dzLabelB ($d\")", w / 2f, (d / 2f) * scaleY, labelPaint)
-                        drawContext.canvas.nativeCanvas.drawText("$dzLabelA ($d\")", w / 2f, (48f - d / 2f) * scaleY, labelPaint)
-                    }
-                    DeploymentLayoutType.CORNER_RADIUS -> {
-                        val d = spec.dzDepthInches
-                        drawContext.canvas.nativeCanvas.drawText("$dzLabelB ($d\")", 9f * scaleX, 8f * scaleY, labelPaint)
-                        drawContext.canvas.nativeCanvas.drawText("$dzLabelA ($d\")", 39f * scaleX, 42f * scaleY, labelPaint)
-                    }
-                    DeploymentLayoutType.CROSSING_LINES -> {
-                        drawContext.canvas.nativeCanvas.drawText("$dzLabelB (12\")", w / 2f, 6f * scaleY, labelPaint)
-                        drawContext.canvas.nativeCanvas.drawText(deadZoneLabel, w / 2f, 16.5f * scaleY, labelPaint)
-                        drawContext.canvas.nativeCanvas.drawText(deadZoneLabel, w / 2f, 32.5f * scaleY, labelPaint)
-                        drawContext.canvas.nativeCanvas.drawText("$dzLabelA (12\")", w / 2f, 43f * scaleY, labelPaint)
-                    }
+                fun drawVerticalCallout(yStartPx: Float, yEndPx: Float, text: String) {
+                    val x = tableLeft - gap
+                    drawLine(calloutColor, Offset(x, yStartPx), Offset(x, yEndPx), strokeWidth = barStroke)
+                    calloutPaint.textAlign = android.graphics.Paint.Align.RIGHT
+                    val midY = (yStartPx + yEndPx) / 2f
+                    val offset = (calloutPaint.descent() + calloutPaint.ascent()) / 2f
+                    drawContext.canvas.nativeCanvas.drawText(text, x - 4.dp.toPx(), midY - offset, calloutPaint)
+                }
+
+                fun drawHorizontalCallout(xStartPx: Float, xEndPx: Float, text: String) {
+                    val y = tableBottom + gap
+                    drawLine(calloutColor, Offset(xStartPx, y), Offset(xEndPx, y), strokeWidth = barStroke)
+                    calloutPaint.textAlign = android.graphics.Paint.Align.CENTER
+                    drawContext.canvas.nativeCanvas.drawText(text, (xStartPx + xEndPx) / 2f, y + 12.dp.toPx(), calloutPaint)
+                }
+
+                // Left callouts:
+                // 1) Exclusion Zone 4" (above centerline)
+                if (spec.exclusionZone) {
+                    drawVerticalCallout(yPx(halfH - 4f), yPx(halfH), "4\"")
+                } else if (spec.showSectors) {
+                    val playH = tier.heightInches - dzDepth * 2f
+                    val bandH = playH / 3f
+                    drawVerticalCallout(yPx(dzDepth + bandH), yPx(dzDepth + bandH * 2f), formatInches(bandH))
+                } else if (spec.layout == DeploymentLayoutType.CROSSING_LINES) {
+                    val stripDepth = if (tier == TablePointsTier.P150) 3f else 4f
+                    drawVerticalCallout(yPx(halfH - stripDepth), yPx(halfH), formatInches(stripDepth))
+                }
+
+                // 2) Bottom DZ depth (or Corner DZ radius on top-left)
+                if (spec.layout == DeploymentLayoutType.CORNER_RADIUS) {
+                    drawVerticalCallout(tableTop, yPx(dzDepth), formatInches(dzDepth))
+                } else {
+                    drawVerticalCallout(yPx(tier.heightInches - dzDepth), tableBottom, formatInches(dzDepth))
+                }
+
+                // Bottom callouts:
+                // 1) Left half-width to centerline (e.g. 12" / 16" / 24")
+                drawHorizontalCallout(tableLeft, xPx(halfW), formatInches(halfW))
+
+                // 2) Right-side objective offset from right edge (e.g. 6" / 8" / 12" for Double Bind, B-Pong, etc.)
+                val sideX = spec.markers
+                    .map { tier.scaleX(it.x) }
+                    .filter { it > halfW + 1f && it < tier.widthInches - 0.5f }
+                    .maxOrNull()
+                if (sideX != null) {
+                    val distFromRight = tier.widthInches - sideX
+                    drawHorizontalCallout(xPx(sideX), tableRight, formatInches(distFromRight))
+                } else if (spec.layout == DeploymentLayoutType.CORNER_RADIUS) {
+                    drawHorizontalCallout(xPx(tier.widthInches - dzDepth), tableRight, formatInches(dzDepth))
                 }
             }
         }
@@ -306,7 +508,7 @@ fun MissionDeploymentMap(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (spec.exclusionZone) {
-                    LegendDot(color = ExclusionStroke, text = ezLabel)
+                    LegendDot(color = ExclusionHatch, text = ezLabel)
                 }
                 distinctMarkerTypes.forEach { type ->
                     LegendDot(

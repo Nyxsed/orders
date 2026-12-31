@@ -33,8 +33,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import ru.nyxsed.orders.R
+import ru.nyxsed.orders.model.AppState
 import ru.nyxsed.orders.model.ArmyImportPlan
+import ru.nyxsed.orders.model.ArmyImportPlanner
 import ru.nyxsed.orders.model.GroupLayout
+import ru.nyxsed.orders.model.MissionCatalog
 import ru.nyxsed.orders.model.OrderGroup
 import ru.nyxsed.orders.ui.components.CardsScreen
 import ru.nyxsed.orders.ui.components.DataUpdateDialog
@@ -43,6 +46,7 @@ import ru.nyxsed.orders.ui.components.GroupSectionDefaults
 import ru.nyxsed.orders.ui.components.HelpDialog
 import ru.nyxsed.orders.ui.components.ImportArmyDialog
 import ru.nyxsed.orders.ui.components.MainTabBar
+import ru.nyxsed.orders.ui.components.MissionRosterPickerScreen
 import ru.nyxsed.orders.ui.components.MissionScreen
 import ru.nyxsed.orders.ui.components.OptionsScreen
 import ru.nyxsed.orders.ui.components.ResetConfirmDialog
@@ -63,6 +67,7 @@ fun MainScreen(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showListsScreen by remember { mutableStateOf(false) }
+    var showMissionRosterPicker by remember { mutableStateOf(false) }
     var showOptionsScreen by remember { mutableStateOf(false) }
     var showDataDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
@@ -91,16 +96,49 @@ fun MainScreen(
         }
     }
 
-    fun applyImportPlan(plan: ArmyImportPlan) {
+    fun applyImportPlan(plan: ArmyImportPlan, targetTab: Int = 1) {
         val token = viewModel.importArmy(plan)
         if (token != null) {
-            selectedTab = 1
+            selectedTab = targetTab
             showUndoSnackbar(importDoneMessage, token)
         }
     }
 
     // Не показываем экран, пока не загружено сохранённое состояние.
     if (!isLoaded) return
+
+    if (showMissionRosterPicker) {
+        val activeMission = MissionCatalog.byId(uiState.mission.selectedMissionId)
+        if (activeMission == null) {
+            showMissionRosterPicker = false
+        } else {
+            BackHandler { showMissionRosterPicker = false }
+            MissionRosterPickerScreen(
+                mission = activeMission,
+                lockedChoiceId = uiState.mission.lockedChoiceFor(activeMission.id),
+                armies = savedArmies,
+                currentRosterCode = uiState.roster?.sourceCode.orEmpty(),
+                catalog = catalog,
+                rosterLookup = { army ->
+                    val plan = viewModel.decodeArmyCode(army.code)
+                    plan?.let { ArmyImportPlanner.buildState(it, AppState.createInitialState()).roster }
+                },
+                onSelect = { army ->
+                    val plan = viewModel.decodeArmyCode(army.code)
+                    if (plan != null) {
+                        showMissionRosterPicker = false
+                        applyImportPlan(plan, targetTab = 2)
+                    }
+                },
+                onImportClick = {
+                    showMissionRosterPicker = false
+                    showImportDialog = true
+                },
+                onBack = { showMissionRosterPicker = false }
+            )
+            return
+        }
+    }
 
     if (showListsScreen) {
         BackHandler { showListsScreen = false }
@@ -272,6 +310,7 @@ fun MainScreen(
                 onLockChoice = { missionId, choiceId -> viewModel.lockMissionChoice(missionId, choiceId) },
                 onClearChoice = { missionId -> viewModel.clearMissionChoice(missionId) },
                 onOpenCardsTab = { selectedTab = 3 },
+                onPickRosterClick = { showMissionRosterPicker = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

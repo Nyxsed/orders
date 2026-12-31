@@ -78,6 +78,7 @@ fun MissionScreen(
     onLockChoice: (String, String) -> Unit,
     onClearChoice: (String) -> Unit,
     onOpenCardsTab: () -> Unit,
+    onPickRosterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -218,7 +219,8 @@ fun MissionScreen(
                 catalog = catalog,
                 onLockChoice = { choiceId -> onLockChoice(selectedMission.id, choiceId) },
                 onClearChoice = { onClearChoice(selectedMission.id) },
-                onOpenCardsTab = onOpenCardsTab
+                onOpenCardsTab = onOpenCardsTab,
+                onPickRosterClick = onPickRosterClick
             )
         }
 
@@ -248,7 +250,8 @@ private fun MissionDetailsContent(
     catalog: ArmyCatalog?,
     onLockChoice: (String) -> Unit,
     onClearChoice: () -> Unit,
-    onOpenCardsTab: () -> Unit
+    onOpenCardsTab: () -> Unit,
+    onPickRosterClick: () -> Unit
 ) {
     val lockedChoice = mission.choices.firstOrNull { it.id == lockedChoiceId }
 
@@ -299,12 +302,23 @@ private fun MissionDetailsContent(
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            if (mission.classifiedSelectionMode != MissionSelectionMode.NO_CLASSIFIEDS) {
-                OutlinedButton(onClick = onOpenCardsTab) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(onClick = onPickRosterClick) {
                     Text(
-                        text = stringResource(R.string.mission_open_cards, mission.classifiedCount),
+                        text = stringResource(R.string.mission_pick_roster),
                         fontSize = 12.sp
                     )
+                }
+                if (mission.classifiedSelectionMode != MissionSelectionMode.NO_CLASSIFIEDS) {
+                    OutlinedButton(onClick = onOpenCardsTab) {
+                        Text(
+                            text = stringResource(R.string.mission_open_cards, mission.classifiedCount),
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
@@ -383,7 +397,8 @@ private fun MissionDetailsContent(
     SectionCard(title = stringResource(R.string.mission_section_deployment)) {
         MissionDeploymentMap(
             spec = mission.mapSpec,
-            language = language
+            language = language,
+            rosterMaxPoints = roster?.maxPoints
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(

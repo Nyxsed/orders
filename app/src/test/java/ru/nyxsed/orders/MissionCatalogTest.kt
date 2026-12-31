@@ -13,9 +13,11 @@ import ru.nyxsed.orders.model.MissionSessionState
 import ru.nyxsed.orders.model.MissionUnitRole
 import ru.nyxsed.orders.model.OrderCounts
 import ru.nyxsed.orders.model.RosterUnit
+import ru.nyxsed.orders.model.SavedArmy
 import ru.nyxsed.orders.model.UnitCatalogEntry
 import ru.nyxsed.orders.model.WeaponProfile
 import ru.nyxsed.orders.model.matchingUnitsForMissionRole
+import ru.nyxsed.orders.model.rankSavedArmiesForMission
 
 class MissionCatalogTest {
 
@@ -213,5 +215,73 @@ class MissionCatalogTest {
         val restored = AppState.fromJson(original.toJson())
         assertNotNull(restored)
         assertEquals(original.mission, restored!!.mission)
+    }
+
+    @Test
+    fun ranksSavedArmiesBestFitFirstForMissionAndChoice() {
+        val catalog = ArmyCatalog(
+            version = "test",
+            types = mapOf(1 to "LI", 3 to "HI"),
+            categories = emptyMap(),
+            chars = emptyMap(),
+            skills = mapOf(
+                49 to KeywordEntry("Engineer", ""),
+                1000 to KeywordEntry("Hacker", "")
+            ),
+            equips = emptyMap(),
+            ammo = emptyMap(),
+            weaponProps = emptyMap(),
+            weapons = mapOf(
+                17 to listOf(
+                    WeaponProfile(17, "D-Charges", "WEAPON", "1", "6", "ARM/2", "3", "AP+Exp", "CC Mode", emptyList(), listOf("Anti-materiel", "CC"))
+                )
+            ),
+            units = mapOf(
+                "1-1-1" to UnitCatalogEntry("1-1-1", "Line", "Rifleman", 10, "0", "LI", "Line Troops", "W 1", emptyList(), emptyList(), emptyList(), emptyList()),
+                "2-1-1" to UnitCatalogEntry("2-1-1", "Tech", "Engineer", 18, "0", "LI", "Support Troops", "W 1", listOf(49), emptyList(), emptyList(), listOf(17)),
+                "3-1-1" to UnitCatalogEntry("3-1-1", "Cyber", "Hacker", 25, "0.5", "LI", "Line Troops", "W 1", listOf(1000), emptyList(), emptyList(), emptyList())
+            )
+        )
+
+        val savedNoTools = SavedArmy(1, "No Tools", "c1", 503, "Bakunin", 300, 1000L)
+        val savedSabotage = SavedArmy(2, "Sabotage Crew", "c2", 503, "Bakunin", 300, 900L)
+        val savedHackers = SavedArmy(3, "Hacker Crew", "c3", 503, "Bakunin", 300, 800L)
+
+        val rosters = mapOf(
+            "c1" to ArmyRoster("No Tools", 503, "Bakunin", 300, listOf(
+                RosterUnit(1, 0, 1, 1, 1, OrderCounts(regular = 1))
+            )),
+            "c2" to ArmyRoster("Sabotage Crew", 503, "Bakunin", 300, listOf(
+                RosterUnit(1, 0, 2, 1, 1, OrderCounts(regular = 1)),
+                RosterUnit(2, 0, 2, 1, 1, OrderCounts(regular = 1))
+            )),
+            "c3" to ArmyRoster("Hacker Crew", 503, "Bakunin", 300, listOf(
+                RosterUnit(1, 0, 3, 1, 1, OrderCounts(regular = 1)),
+                RosterUnit(2, 0, 3, 1, 1, OrderCounts(regular = 1)),
+                RosterUnit(3, 0, 3, 1, 1, OrderCounts(regular = 1))
+            ))
+        )
+
+        val doubleBind = MissionCatalog.byId("double_bind")!!
+
+        // Under SABOTAGE choice, Sabotage Crew (2 Engineers/D-Charges) must rank #1!
+        val sabotageRank = rankSavedArmiesForMission(
+            savedArmies = listOf(savedNoTools, savedSabotage, savedHackers),
+            mission = doubleBind,
+            lockedChoiceId = "sabotage",
+            catalog = catalog,
+            rosterLookup = { rosters[it.code] }
+        )
+        assertEquals("Sabotage Crew", sabotageRank.first().savedArmy.name)
+
+        // Under ENCRYPTION choice, Hacker Crew (3 Specialists) must rank #1!
+        val encryptionRank = rankSavedArmiesForMission(
+            savedArmies = listOf(savedNoTools, savedSabotage, savedHackers),
+            mission = doubleBind,
+            lockedChoiceId = "encryption",
+            catalog = catalog,
+            rosterLookup = { rosters[it.code] }
+        )
+        assertEquals("Hacker Crew", encryptionRank.first().savedArmy.name)
     }
 }

@@ -395,4 +395,9 @@
     <string name="mission_skill_eff">Эффект:</string>
     <string name="mission_open_cards">Перейти к картам (%1$d)</string>
     <string name="mission_search_label">Поиск миссии</string>
+    <string name="mission_pick_roster">Выбрать ростер</string>
+    <string name="mission_roster_picker_title">Ростер под миссию</string>
+    <string name="mission_roster_picker_hint">Отсортировано по соответствию задачам миссии (специалисты, оружие, навыки) и покрытию Classified.</string>
+    <string name="mission_roster_best">Лучший выбор</string>
+    <string name="mission_roster_current">Текущий</string>
 </resources>

@@ -394,4 +394,9 @@
     <string name="mission_skill_eff">Effects:</string>
     <string name="mission_open_cards">Open Classifieds (%1$d)</string>
     <string name="mission_search_label">Search mission</string>
+    <string name="mission_pick_roster">Choose roster</string>
+    <string name="mission_roster_picker_title">Best roster for mission</string>
+    <string name="mission_roster_picker_hint">Sorted by required mission roles (specialists, weapons, gear) and Classified coverage.</string>
+    <string name="mission_roster_best">Best fit</string>
+    <string name="mission_roster_current">Active</string>
 </resources>

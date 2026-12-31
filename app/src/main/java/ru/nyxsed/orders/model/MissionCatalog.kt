@@ -1519,6 +1519,97 @@ fun matchingUnitsForMissionRole(
     }.sortedWith(compareByDescending<MatchingRosterUnit> { it.isActive }.thenBy { it.groupIndex }.thenBy { it.unit.id })
 }
 
+/** Effective unit roles for [mission], taking into account a locked choice (if any). */
+fun effectiveRolesForMission(
+    mission: MissionDefinition,
+    lockedChoiceId: String?
+): List<MissionUnitRole> {
+    val lockedChoice = mission.choices.firstOrNull { it.id == lockedChoiceId }
+    val choiceRoles = if (lockedChoice != null) {
+        lockedChoice.extraRoles
+    } else {
+        mission.choices.flatMap { it.extraRoles }
+    }
+    return (mission.roles + choiceRoles).distinct()
+}
+
+data class MissionRosterEvaluation(
+    val savedArmy: SavedArmy,
+    val roleCounts: List<Pair<MissionUnitRole, Int>>,
+    val classifiedCoverage: Int,
+    val usesClassifieds: Boolean,
+    val decodedSuccessfully: Boolean
+) {
+    val rolesCovered: Int get() = roleCounts.count { it.second > 0 }
+    val totalRoleMatches: Int get() = roleCounts.sumOf { it.second }
+    val fitScore: Int
+        get() = rolesCovered * 100 + totalRoleMatches * 10 + (if (usesClassifieds) classifiedCoverage else 0)
+}
+
+fun evaluateRosterForMission(
+    savedArmy: SavedArmy,
+    roster: ArmyRoster?,
+    mission: MissionDefinition,
+    lockedChoiceId: String?,
+    catalog: ArmyCatalog?
+): MissionRosterEvaluation {
+    val roles = effectiveRolesForMission(mission, lockedChoiceId)
+    val usesClassifieds = mission.classifiedSelectionMode != MissionSelectionMode.NO_CLASSIFIEDS
+    if (roster == null) {
+        return MissionRosterEvaluation(
+            savedArmy = savedArmy,
+            roleCounts = roles.map { it to 0 },
+            classifiedCoverage = 0,
+            usesClassifieds = usesClassifieds,
+            decodedSuccessfully = false
+        )
+    }
+    val roleCounts = roles.map { role ->
+        role to matchingUnitsForMissionRole(role, roster, catalog).size
+    }
+    val classifiedCoverage = if (usesClassifieds) {
+        ClassifiedDeck.cards.count { card ->
+            matchingUnitsForCard(card, roster, catalog).isNotEmpty()
+        }
+    } else {
+        0
+    }
+    return MissionRosterEvaluation(
+        savedArmy = savedArmy,
+        roleCounts = roleCounts,
+        classifiedCoverage = classifiedCoverage,
+        usesClassifieds = usesClassifieds,
+        decodedSuccessfully = true
+    )
+}
+
+/**
+ * Evaluates and ranks [savedArmies] from best-fitting to least-fitting for [mission].
+ */
+fun rankSavedArmiesForMission(
+    savedArmies: List<SavedArmy>,
+    mission: MissionDefinition,
+    lockedChoiceId: String?,
+    catalog: ArmyCatalog?,
+    rosterLookup: (SavedArmy) -> ArmyRoster?
+): List<MissionRosterEvaluation> {
+    return savedArmies.map { army ->
+        evaluateRosterForMission(
+            savedArmy = army,
+            roster = rosterLookup(army),
+            mission = mission,
+            lockedChoiceId = lockedChoiceId,
+            catalog = catalog
+        )
+    }.sortedWith(
+        compareByDescending<MissionRosterEvaluation> { it.decodedSuccessfully }
+            .thenByDescending { it.rolesCovered }
+            .thenByDescending { it.totalRoleMatches }
+            .thenByDescending { if (it.usesClassifieds) it.classifiedCoverage else 0 }
+            .thenByDescending { it.savedArmy.savedAt }
+    )
+}
+
 internal fun missionStateToJson(state: MissionSessionState): JSONObject {
     val json = JSONObject()
     state.selectedMissionId?.let { json.put("selectedMissionId", it) }

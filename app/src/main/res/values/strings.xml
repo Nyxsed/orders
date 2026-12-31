@@ -352,6 +352,7 @@
     <string name="cards_action_secure_hvt">Replace with Secure HVT</string>
     <string name="cards_add_secure_hvt">+ Secure HVT</string>
     <string name="cards_req_label">Eligible:</string>
+    <string name="cards_block_objective">Objective</string>
     <string name="cards_matching_units_title">Matching models in roster (%1$d active)</string>
     <string name="cards_matching_any_trooper">Any active trooper in your roster (%1$d active)</string>
     <string name="cards_matching_none">No models in current roster match this card</string>

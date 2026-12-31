@@ -32,6 +32,10 @@ data class ClassifiedCard(
     val symbol: IntelcomSymbol?,
     val requirementLabelEn: String,
     val requirementLabelRu: String,
+    val targetEn: String,
+    val targetRu: String,
+    val conditionEn: String,
+    val conditionRu: String,
     val textEn: String,
     val textRu: String,
     val requirement: ClassifiedRequirement,
@@ -39,6 +43,12 @@ data class ClassifiedCard(
 ) {
     fun requirementLabel(language: String): String =
         if (language == "ru") requirementLabelRu else requirementLabelEn
+
+    fun target(language: String): String =
+        if (language == "ru") targetRu else targetEn
+
+    fun condition(language: String): String =
+        if (language == "ru") conditionRu else conditionEn
 
     fun text(language: String): String =
         if (language == "ru") textRu else textEn
@@ -112,6 +122,10 @@ object ClassifiedDeck {
         symbol = null,
         requirementLabelEn = "Any Trooper",
         requirementLabelRu = "Любой боец",
+        targetEn = "Enemy HVT & Own HVT",
+        targetRu = "Вражеский и свой HVT",
+        conditionEn = "ZoC (end of game)",
+        conditionRu = "ZoC (конец игры)",
         textEn = "At the end of the game, have at least one non-Null Trooper inside the Zone of Control of the enemy HVT, and no enemy Troopers inside the Zone of Control of your own HVT.",
         textRu = "В конце игры иметь хотя бы одного бойца (не в Null-состоянии) в ZoC вражеского HVT, при этом в ZoC вашего HVT не должно быть вражеских бойцов.",
         requirement = ClassifiedRequirement(anyTrooper = true),
@@ -127,6 +141,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "MI or HI",
             requirementLabelRu = "MI или HI",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "ZoC (LoF: WIP+3)",
+            conditionRu = "ZoC (с LoF: WIP+3)",
             textEn = "An MI or HI Trooper must spend a Short Skill and pass a Normal WIP Roll with the enemy HVT inside their Zone of Control (WIP+3 if they also have LoF to the HVT).",
             textRu = "Боец типа MI или HI должен потратить Short Skill и пройти Normal WIP Roll, когда вражеский HVT находится в его ZoC (WIP+3, если есть LoF на HVT).",
             requirement = ClassifiedRequirement(types = setOf("MI", "HI"))
@@ -138,6 +156,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.SPHERE,
             requirementLabelEn = "Veteran, Elite, Character, or Chain of Command",
             requirementLabelRu = "Veteran, Elite, Character или Chain of Command",
+            targetEn = "Enemy table half",
+            targetRu = "Половина стола врага",
+            conditionEn = "Completely inside",
+            conditionRu = "Полностью внутри",
             textEn = "A designated Trooper must spend a Short Skill and pass a Normal WIP Roll while completely inside the enemy's half of the game table.",
             textRu = "Подходящий боец должен потратить Short Skill и пройти Normal WIP Roll, находясь полностью на половине стола противника.",
             requirement = ClassifiedRequirement(
@@ -152,6 +174,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "Biometric Visor, Multispectral Visor (L1–L3), or Sensor",
             requirementLabelRu = "Biometric Visor, Multispectral Visor (L1–L3) или Sensor",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "ZoC + LoF / Sensor",
+            conditionRu = "ZoC + LoF / Sensor",
             textEn = "A Trooper with Biometric Visor or Multispectral Visor (with the enemy HVT in ZoC and LoF), or with Sensor (HVT in Sensor Area), must spend a Short Skill and pass a Normal WIP Roll.",
             textRu = "Боец с Biometric Visor или MSV (вражеский HVT в ZoC и LoF) либо с Sensor (HVT в Sensor Area) должен потратить Short Skill и пройти Normal WIP Roll.",
             requirement = ClassifiedRequirement(
@@ -171,6 +197,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "Veteran, Elite, Character, or Chain of Command",
             requirementLabelRu = "Veteran, Elite, Character или Chain of Command",
+            targetEn = "Enemy Trooper (Null / IMM)",
+            targetRu = "Вражеский боец (Null / IMM)",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "At the end of the game, a designated Trooper must be in Silhouette contact with an enemy Trooper in a Null or Immobilized state inside the enemy's half of the table.",
             textRu = "В конце игры подходящий боец должен находиться в контакте силуэтов с вражеским бойцом в состоянии Null или Immobilized на половине стола противника.",
             requirement = ClassifiedRequirement(
@@ -185,6 +215,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "Veteran, Elite, Character, or Chain of Command",
             requirementLabelRu = "Veteran, Elite, Character или Chain of Command",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "CivEvac (end)",
+            conditionRu = "CivEvac (конец игры)",
             textEn = "At the end of the game, a designated Trooper must be in the CivEvac state with the enemy HVT model.",
             textRu = "В конце игры подходящий боец должен находиться в состоянии CivEvac с моделью вражеского HVT.",
             requirement = ClassifiedRequirement(
@@ -199,6 +233,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSS,
             requirementLabelEn = "Doctor or Paramedic",
             requirementLabelRu = "Doctor или Paramedic",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "A Doctor or Paramedic in Silhouette contact with the enemy HVT must spend a Short Skill and pass a Normal WIP+3 Roll (Normal WIP if performed via Peripheral: Servant).",
             textRu = "Doctor или Paramedic в контакте силуэтов с вражеским HVT должен потратить Short Skill и пройти Normal WIP+3 Roll (обычный WIP, если через Peripheral: Servant).",
             requirement = ClassifiedRequirement(skills = setOf("Doctor", "Paramedic"))
@@ -210,6 +248,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.GEAR,
             requirementLabelEn = "D-Charges",
             requirementLabelRu = "D-Charges",
+            targetEn = "Scenery in enemy half",
+            targetRu = "Террейн на половине врага",
+            conditionEn = "Detonate D-Charges",
+            conditionRu = "Подрыв D-Charges",
             textEn = "Detonate D-Charges on a Scenery Building or Scenery Item located entirely inside the enemy's half of the game table.",
             textRu = "Подорвать D-Charges на здании или элементе террейна, полностью расположенном на половине стола противника.",
             requirement = ClassifiedRequirement(weapons = setOf("D-Charges"))
@@ -221,6 +263,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSS,
             requirementLabelEn = "Engineer, Doctor, or Paramedic",
             requirementLabelRu = "Engineer, Doctor или Paramedic",
+            targetEn = "Allied Trooper",
+            targetRu = "Союзный боец",
+            conditionEn = "Heal / Repair (no Servant)",
+            conditionRu = "Лечение / ремонт (без Servant)",
             textEn = "Successfully heal or repair a friendly Trooper using Doctor, Paramedic/MediKit, or Engineer/GizmoKit (cannot be accomplished using a Peripheral: Servant).",
             textRu = "Успешно вылечить или починить союзного бойца с помощью Doctor, Paramedic/MediKit или Engineer/GizmoKit (нельзя выполнить через Peripheral: Servant).",
             requirement = ClassifiedRequirement(skills = setOf("Engineer", "Doctor", "Paramedic"))
@@ -232,6 +278,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.SPHERE,
             requirementLabelEn = "Hacker",
             requirementLabelRu = "Hacker",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "ZoC / Hacking Area",
+            conditionRu = "ZoC / Hacking Area",
             textEn = "A Hacker must spend a Short Skill and pass a Normal WIP-3 Roll with the enemy HVT inside their Zone of Control (or Hacking Area).",
             textRu = "Hacker должен потратить Short Skill и пройти Normal WIP-3 Roll, когда вражеский HVT находится в его ZoC (или Hacking Area).",
             requirement = ClassifiedRequirement(skills = setOf("Hacker"))
@@ -243,6 +293,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.GEAR,
             requirementLabelEn = "Engineer",
             requirementLabelRu = "Engineer",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "An Engineer in Silhouette contact with the enemy HVT must spend a Short Skill and pass a Normal WIP+3 Roll (Normal WIP if performed via Peripheral: Servant).",
             textRu = "Engineer в контакте силуэтов с вражеским HVT должен потратить Short Skill и пройти Normal WIP+3 Roll (обычный WIP, если через Peripheral: Servant).",
             requirement = ClassifiedRequirement(skills = setOf("Engineer"))
@@ -254,6 +308,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.GEAR,
             requirementLabelEn = "Engineer, Forward Observer, Veteran, Elite, or Character",
             requirementLabelRu = "Engineer, Forward Observer, Veteran, Elite или Character",
+            targetEn = "Enemy HI, REM, TAG, or Engineer",
+            targetRu = "Вражеский HI, REM, TAG или Engineer",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "A designated Trooper in Silhouette contact with an enemy HI, REM, TAG, or Engineer must spend a Short Skill and pass a Normal WIP+3 Roll (may be declared while Engaged; WIP without +3 via Servant).",
             textRu = "Подходящий боец в контакте силуэтов с вражеским HI, REM, TAG или Engineer должен потратить Short Skill и пройти Normal WIP+3 Roll (можно в Engaged; обычный WIP через Servant).",
             requirement = ClassifiedRequirement(
@@ -268,6 +326,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSS,
             requirementLabelEn = "Engineer, Doctor, or Paramedic",
             requirementLabelRu = "Engineer, Doctor или Paramedic",
+            targetEn = "Enemy Specialist (non-Null)",
+            targetRu = "Вражеский специалист (не Null)",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "A designated Trooper in Silhouette contact (or Engaged) with an enemy non-Null Specialist Troop must spend a Short Skill and pass a Normal WIP Roll.",
             textRu = "Подходящий боец в контакте силуэтов (или в Engaged) с вражеским Specialist Troop (не в Null) должен потратить Short Skill и пройти Normal WIP Roll.",
             requirement = ClassifiedRequirement(skills = setOf("Engineer", "Doctor", "Paramedic"))
@@ -279,6 +341,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.SPHERE,
             requirementLabelEn = "Forward Observer or Hacker",
             requirementLabelRu = "Forward Observer или Hacker",
+            targetEn = "Scenery in enemy DZ",
+            targetRu = "Террейн в DZ врага",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "A Forward Observer or Hacker in Silhouette contact with a Scenery Building or Scenery Item located entirely inside the enemy's Deployment Zone must spend a Short Skill and pass a Normal WIP Roll.",
             textRu = "Forward Observer или Hacker в контакте силуэтов со зданием или элементом террейна, полностью находящимся в зоне деплоя противника, должен потратить Short Skill и пройти Normal WIP Roll.",
             requirement = ClassifiedRequirement(skills = setOf("Forward Observer", "Hacker"))
@@ -290,6 +356,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.SPHERE,
             requirementLabelEn = "Hacker",
             requirementLabelRu = "Hacker",
+            targetEn = "Enemy Trooper",
+            targetRu = "Вражеский боец",
+            conditionEn = "ZoC (WIP-3)",
+            conditionRu = "ZoC (WIP-3)",
             textEn = "A Hacker must spend a Short Skill and pass a WIP-3 Comms Attack Roll against any enemy Trooper inside their Zone of Control (the target may declare Reset as an ARO).",
             textRu = "Hacker должен потратить Short Skill и пройти WIP-3 Comms Attack против любого вражеского бойца в своей ZoC (цель может объявить Reset в ARO).",
             requirement = ClassifiedRequirement(skills = setOf("Hacker"))
@@ -301,6 +371,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.SPHERE,
             requirementLabelEn = "Forward Observer, Hacking Device, or Hacking Device Plus",
             requirementLabelRu = "Forward Observer, Hacking Device или Hacking Device Plus",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "2× FO / Spotlight",
+            conditionRu = "2× FO / Spotlight",
             textEn = "Succeed at two Forward Observer or Spotlight Hacking Program Rolls targeting the enemy HVT model.",
             textRu = "Успешно выполнить два броска Forward Observer или хакерской программы Spotlight по вражескому HVT.",
             requirement = ClassifiedRequirement(
@@ -315,6 +389,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.SPHERE,
             requirementLabelEn = "Forward Observer, Hacking Device, or Hacking Device Plus",
             requirementLabelRu = "Forward Observer, Hacking Device или Hacking Device Plus",
+            targetEn = "Enemy Trooper",
+            targetRu = "Вражеский боец",
+            conditionEn = "FO / Spotlight",
+            conditionRu = "FO / Spotlight",
             textEn = "Succeed at an Attack against an enemy Trooper using Forward Observer or the Spotlight Hacking Program.",
             textRu = "Успешно провести атаку по вражескому бойцу с помощью Forward Observer или хакерской программы Spotlight.",
             requirement = ClassifiedRequirement(
@@ -329,6 +407,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "Any Trooper",
             requirementLabelRu = "Любой боец",
+            targetEn = "2 Enemy Troopers",
+            targetRu = "2 вражеских бойца",
+            conditionEn = "CC / Coup de Grâce",
+            conditionRu = "CC / Coup de Grâce",
             textEn = "Kill at least two enemy Troopers in Close Combat (or finish off Unconscious enemy Troopers via Coup de Grâce).",
             textRu = "Убить как минимум двух вражеских бойцов в ближнем бою (Close Combat) или добить их через Coup de Grâce.",
             requirement = ClassifiedRequirement(anyTrooper = true)
@@ -340,6 +422,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSS,
             requirementLabelEn = "Doctor, Hacker, Veteran, Elite, or Character",
             requirementLabelRu = "Doctor, Hacker, Veteran, Elite или Character",
+            targetEn = "Enemy Trooper (not REM / TAG)",
+            targetRu = "Вражеский боец (не REM / TAG)",
+            conditionEn = "Silhouette contact",
+            conditionRu = "силуэт. контакт",
             textEn = "A designated Trooper in Silhouette contact with an enemy Trooper that is not a REM or TAG must spend a Short Skill and pass a Normal WIP+3 Roll (may be declared while Engaged; WIP without +3 via Servant).",
             textRu = "Подходящий боец в контакте силуэтов с вражеским бойцом (не REM и не TAG) должен потратить Short Skill и пройти Normal WIP+3 Roll (можно в Engaged; обычный WIP через Servant).",
             requirement = ClassifiedRequirement(
@@ -354,6 +440,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "MI or HI",
             requirementLabelRu = "MI или HI",
+            targetEn = "Enemy Specialist in enemy half",
+            targetRu = "Вражеский специалист на своей половине",
+            conditionEn = "WIP (LoF: WIP+3)",
+            conditionRu = "WIP (с LoF: WIP+3)",
             textEn = "An MI or HI Trooper must spend a Short Skill and pass a Normal WIP Roll targeting an enemy Specialist Troop located inside the enemy's half of the table (WIP+3 if in LoF).",
             textRu = "Боец типа MI или HI должен потратить Short Skill и пройти Normal WIP Roll по вражескому Specialist Troop, находящемуся на половине стола противника (WIP+3 при наличии LoF).",
             requirement = ClassifiedRequirement(types = setOf("MI", "HI"))
@@ -365,6 +455,10 @@ object ClassifiedDeck {
             symbol = IntelcomSymbol.CROSSHAIRS,
             requirementLabelEn = "Lieutenant, NCO, or Chain of Command",
             requirementLabelRu = "Lieutenant, NCO или Chain of Command",
+            targetEn = "Enemy HVT",
+            targetRu = "Вражеский HVT",
+            conditionEn = "ZoC + LoF / Contact",
+            conditionRu = "ZoC + LoF / контакт",
             textEn = "A Lieutenant, NCO, or Chain of Command Trooper must spend a Short Skill and pass a Normal WIP Roll with the enemy HVT in LoF and Zone of Control (or WIP+3 in Silhouette contact).",
             textRu = "Боец с Lieutenant, NCO или Chain of Command должен потратить Short Skill и пройти Normal WIP Roll, когда вражеский HVT в его LoF и ZoC (или WIP+3 в контакте силуэтов).",
             requirement = ClassifiedRequirement(skills = setOf("Lieutenant", "NCO", "Chain of Command"))
@@ -383,6 +477,12 @@ object ClassifiedDeck {
 
     fun missionById(id: String?): ItsMission? = MissionCatalog.byId(id)?.toItsMission()
 }
+
+/** Short label for a roster unit: prefers the unit option name, falling back to unit name or ID. */
+internal fun rosterUnitOptionLabel(unit: RosterUnit, entry: UnitCatalogEntry?): String =
+    entry?.optionName?.takeIf { it.isNotBlank() }
+        ?: entry?.unitName?.takeIf { it.isNotBlank() }
+        ?: "#${unit.unitId}"
 
 /**
  * Returns all troopers in [roster] eligible to accomplish [card], with the traits that matched.
@@ -403,7 +503,7 @@ fun matchingUnitsForCard(
 
     return roster.units.mapNotNull { unit ->
         val entry = catalog?.unit(unit.member)
-        val displayName = entry?.displayName ?: "#${unit.unitId}"
+        val displayName = rosterUnitOptionLabel(unit, entry)
         if (req.anyTrooper) {
             return@mapNotNull MatchingRosterUnit(
                 unit = unit,

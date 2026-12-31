@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -633,17 +635,7 @@ private fun OfferCardItem(
                 matches = matches,
                 isDone = false
             )
-            Text(
-                text = "${stringResource(R.string.cards_req_label)} ${card.requirementLabel(language)}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = card.text(language),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            ClassifiedCardBlocks(card = card, language = language)
             if (rosterLoaded) {
                 MatchingUnitsBlock(card = card, matches = matches)
             }
@@ -708,17 +700,7 @@ private fun ActiveClassifiedCardItem(
                 }
             }
 
-            Text(
-                text = "${stringResource(R.string.cards_req_label)} ${card.requirementLabel(language)}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = card.text(language),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            ClassifiedCardBlocks(card = card, language = language)
 
             if (rosterLoaded) {
                 MatchingUnitsBlock(card = card, matches = matches)
@@ -825,14 +807,108 @@ private fun DeckCardRow(
 
             if (isExpanded) {
                 HorizontalDivider()
+                ClassifiedCardBlocks(card = card, language = language)
+                if (rosterLoaded) {
+                    MatchingUnitsBlock(card = card, matches = matches)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClassifiedCardBlocks(
+    card: ClassifiedCard,
+    language: String
+) {
+    val blockBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Block 1: Who can perform it
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = blockBg
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(text = "👤", fontSize = 16.sp)
+                Text(
+                    text = card.requirementLabel(language),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Block 2: Target | Condition
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = blockBg
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(text = "🎯", fontSize = 16.sp)
+                Text(
+                    text = card.target(language),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(dividerColor)
+                )
+                Text(
+                    text = card.condition(language),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // Block 3: Objective description
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = blockBg
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.cards_block_objective),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Text(
                     text = card.text(language),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (rosterLoaded) {
-                    MatchingUnitsBlock(card = card, matches = matches)
-                }
             }
         }
     }
@@ -845,32 +921,59 @@ private fun CardHeaderRow(
     matches: List<MatchingRosterUnit>,
     isDone: Boolean
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = card.name.uppercase(),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                    modifier = Modifier.weight(1f)
+                )
+                if (rosterLoaded) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    MatchCountBadge(activeCount = matches.count { it.isActive })
+                }
+            }
+        }
+
         if (!card.isSecureHvt) {
-            Text(
-                text = "#${card.number}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        card.symbol?.let { sym ->
-            Text(text = sym.glyph, fontSize = 13.sp)
-        }
-        Text(
-            text = card.name,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
-            modifier = Modifier.weight(1f)
-        )
-        if (rosterLoaded) {
-            MatchCountBadge(activeCount = matches.count { it.isActive })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                ) {
+                    Text(
+                        text = "INTELCOM - %02d".format(card.number),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                card.symbol?.let { sym ->
+                    Text(text = sym.glyph, fontSize = 14.sp)
+                }
+            }
         }
     }
 }

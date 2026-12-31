@@ -7,6 +7,48 @@ enum class MissionGroup {
     DIRECT_ACTION
 }
 
+enum class DeploymentLayoutType {
+    /** Opposite edge Deployment Zones (depth = 12" or 16" on 48×48" table). */
+    EDGES,
+    /** Opposite corner quarter-circle Deployment Zones (24" radius on 48×48" table). */
+    CORNER_RADIUS,
+    /** Crossing Lines: 12" rear DZ + 4" central-strip DZ in opponent's half, Dead Zones in between. */
+    CROSSING_LINES
+}
+
+enum class MapMarkerType(val shortCode: String, val labelEn: String, val labelRu: String) {
+    ANTENNA("A", "Antenna", "Антенна"),
+    CONSOLE("C", "Console", "Консоль"),
+    BEACON("B", "Beacon", "Маяк"),
+    PROTOTYPE("P", "Prototype", "Прототип"),
+    PANOPLY("Pn", "Panoply", "Panoply"),
+    TECH_COFFIN("TC", "Tech-Coffin", "Tech-Coffin"),
+    CIVILIAN("Civ", "Civilian", "Гражд."),
+    ALPHA_INFECTED("α", "Alpha Infected", "Альфа"),
+    TURRET("T", "Turret", "Турель"),
+    ZONE("ZO", "Zone", "Зона");
+
+    fun label(language: String): String = if (language == "ru") labelRu else labelEn
+}
+
+/** Coordinates in inches on a standard 300-pt 48×48" table (origin top-left). */
+data class MapMarker(
+    val type: MapMarkerType,
+    val x: Float,
+    val y: Float
+)
+
+data class MissionMapSpec(
+    val layout: DeploymentLayoutType,
+    val dzDepthInches: Int = 12,
+    val exclusionZone: Boolean = false,
+    val centerBoxSizeInches: Int = 0,
+    val showSectors: Boolean = false,
+    val showQuadrants: Boolean = false,
+    val diagonalCenterline: Boolean = false,
+    val markers: List<MapMarker> = emptyList()
+)
+
 /** Unit roles referenced by ITS Season 17 (N5) scenarios. */
 enum class MissionUnitRole(val labelEn: String, val labelRu: String) {
     SPECIALIST_TROOPS(
@@ -97,7 +139,8 @@ data class MissionDefinition(
     val roles: List<MissionUnitRole> = emptyList(),
     val choicePromptEn: String? = null,
     val choicePromptRu: String? = null,
-    val choices: List<MissionChoiceOption> = emptyList()
+    val choices: List<MissionChoiceOption> = emptyList(),
+    val mapSpec: MissionMapSpec = MissionMapSpec(DeploymentLayoutType.EDGES, dzDepthInches = 12)
 ) {
     fun hvts(language: String): String = if (language == "ru") hvtsRu else hvtsEn
     fun summary(language: String): String = if (language == "ru") summaryRu else summaryEn
@@ -212,7 +255,12 @@ object MissionCatalog {
                     effectsRu = "Short Skill (без броска): заменить текущую Общую карту на новую из колоды."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                markers = listOf(MapMarker(MapMarkerType.ANTENNA, 24f, 24f))
+            )
         ),
         MissionDefinition(
             id = "area_of_interest",
@@ -257,7 +305,12 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): антенна активируется за вашу сторону."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.CORNER_RADIUS,
+                dzDepthInches = 24,
+                markers = listOf(MapMarker(MapMarkerType.ANTENNA, 24f, 24f))
+            )
         ),
         MissionDefinition(
             id = "b_pong",
@@ -311,7 +364,17 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll: Nudge (≤2\") или Magnetize (≤6\" к центру стола)."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 16,
+                exclusionZone = true,
+                markers = listOf(
+                    MapMarker(MapMarkerType.BEACON, 24f, 24f),
+                    MapMarker(MapMarkerType.CONSOLE, 12f, 24f),
+                    MapMarker(MapMarkerType.CONSOLE, 36f, 24f)
+                )
+            )
         ),
         MissionDefinition(
             id = "corporate_appropriation",
@@ -367,7 +430,18 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Booty без броска): получить D-Charges или предмет по таблице Panoply."
                 )
             ),
-            roles = listOf(MissionUnitRole.ENGINEER_OR_DCHARGES, MissionUnitRole.BOOTY)
+            roles = listOf(MissionUnitRole.ENGINEER_OR_DCHARGES, MissionUnitRole.BOOTY),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                exclusionZone = true,
+                markers = listOf(
+                    MapMarker(MapMarkerType.PROTOTYPE, 12f, 24f),
+                    MapMarker(MapMarkerType.PROTOTYPE, 36f, 24f),
+                    MapMarker(MapMarkerType.PANOPLY, 24f, 12f),
+                    MapMarker(MapMarkerType.PANOPLY, 24f, 36f)
+                )
+            )
         ),
         MissionDefinition(
             id = "critical_intervention",
@@ -456,6 +530,18 @@ object MissionCatalog {
                         "Убить вражеских моделей на 150+ очк. — 2 OP."
                     )
                 )
+            ),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                exclusionZone = true,
+                centerBoxSizeInches = 8,
+                markers = listOf(
+                    MapMarker(MapMarkerType.CONSOLE, 24f, 24f),
+                    MapMarker(MapMarkerType.TURRET, 20f, 20f),
+                    MapMarker(MapMarkerType.TURRET, 28f, 28f),
+                    MapMarker(MapMarkerType.ANTENNA, 28f, 16f)
+                )
             )
         ),
         MissionDefinition(
@@ -499,7 +585,15 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): активировать антенну (противник может перехватить)."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.CROSSING_LINES,
+                dzDepthInches = 12,
+                markers = listOf(
+                    MapMarker(MapMarkerType.ANTENNA, 12f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 36f, 24f)
+                )
+            )
         ),
         MissionDefinition(
             id = "data_harvest",
@@ -537,7 +631,17 @@ object MissionCatalog {
                 "Специалисты взаимодействуют с Tech-Coffins и целевыми зонами для активации Data-Harvesters.",
                 "Не допускайте удержания вражеских Data-Harvesters на вашей половине стола."
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                markers = listOf(
+                    MapMarker(MapMarkerType.TECH_COFFIN, 12f, 24f),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 36f, 24f),
+                    MapMarker(MapMarkerType.ZONE, 24f, 8f),
+                    MapMarker(MapMarkerType.ZONE, 24f, 40f)
+                )
+            )
         ),
         MissionDefinition(
             id = "double_bind",
@@ -620,6 +724,19 @@ object MissionCatalog {
                     ),
                     extraRoles = listOf(MissionUnitRole.BAGGAGE)
                 )
+            ),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                exclusionZone = true,
+                markers = listOf(
+                    MapMarker(MapMarkerType.ANTENNA, 12f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 24f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 36f, 24f),
+                    MapMarker(MapMarkerType.ZONE, 12f, 24f),
+                    MapMarker(MapMarkerType.ZONE, 24f, 24f),
+                    MapMarker(MapMarkerType.ZONE, 36f, 24f)
+                )
             )
         ),
         MissionDefinition(
@@ -661,7 +778,19 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): гражданский/HVT убирается со стола как эвакуированный."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                markers = listOf(
+                    MapMarker(MapMarkerType.CONSOLE, 16f, 24f),
+                    MapMarker(MapMarkerType.CONSOLE, 32f, 24f),
+                    MapMarker(MapMarkerType.CIVILIAN, 6f, 16f),
+                    MapMarker(MapMarkerType.CIVILIAN, 42f, 16f),
+                    MapMarker(MapMarkerType.CIVILIAN, 6f, 32f),
+                    MapMarker(MapMarkerType.CIVILIAN, 42f, 32f)
+                )
+            )
         ),
         MissionDefinition(
             id = "hardlock",
@@ -708,7 +837,18 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): активировать консоль и воздействовать на вражеский маяк."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                markers = listOf(
+                    MapMarker(MapMarkerType.CONSOLE, 12f, 24f),
+                    MapMarker(MapMarkerType.CONSOLE, 24f, 24f),
+                    MapMarker(MapMarkerType.CONSOLE, 36f, 24f),
+                    MapMarker(MapMarkerType.BEACON, 24f, 12f),
+                    MapMarker(MapMarkerType.BEACON, 24f, 36f)
+                )
+            )
         ),
         MissionDefinition(
             id = "last_launch",
@@ -755,7 +895,17 @@ object MissionCatalog {
                     effectsRu = "Short Skill (без броска): Approved → можно эвакуироваться; Rejected → Stun."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                centerBoxSizeInches = 8,
+                markers = listOf(
+                    MapMarker(MapMarkerType.CONSOLE, 24f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 8f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 40f, 24f)
+                )
+            )
         ),
         MissionDefinition(
             id = "neutralization",
@@ -802,7 +952,20 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): забрать жетон Hyperthermal Tech."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                exclusionZone = true,
+                markers = listOf(
+                    MapMarker(MapMarkerType.TECH_COFFIN, 16f, 24f),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 32f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 12f, 12f),
+                    MapMarker(MapMarkerType.ANTENNA, 36f, 12f),
+                    MapMarker(MapMarkerType.ANTENNA, 12f, 36f),
+                    MapMarker(MapMarkerType.ANTENNA, 36f, 36f)
+                )
+            )
         ),
         MissionDefinition(
             id = "outbreak",
@@ -860,7 +1023,13 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): просканировать заражённого (1 раз за каждого)."
                 )
             ),
-            roles = listOf(MissionUnitRole.DOCTOR_PARAMEDIC, MissionUnitRole.OUTBREAK_SPECIALIST)
+            roles = listOf(MissionUnitRole.DOCTOR_PARAMEDIC, MissionUnitRole.OUTBREAK_SPECIALIST),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.CORNER_RADIUS,
+                dzDepthInches = 24,
+                diagonalCenterline = true,
+                markers = listOf(MapMarker(MapMarkerType.ALPHA_INFECTED, 24f, 24f))
+            )
         ),
         MissionDefinition(
             id = "provisioning",
@@ -894,7 +1063,16 @@ object MissionCatalog {
             specialRulesRu = listOf(
                 "В 3 Tech-Coffins находятся Supply Boxes; бойцы вскрывают их и переносят ящики (только модели, не маркеры)."
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.CORNER_RADIUS,
+                dzDepthInches = 24,
+                markers = listOf(
+                    MapMarker(MapMarkerType.TECH_COFFIN, 24f, 24f),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 17f, 31f),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 31f, 17f)
+                )
+            )
         ),
         MissionDefinition(
             id = "the_dig",
@@ -930,7 +1108,15 @@ object MissionCatalog {
                 "Hyperthermal Tech нужно сначала проанализировать (Analyze), прежде чем нейтрализовать за очки.",
                 "Специалисты взаимодействуют с жетонами и перехватывают консоли."
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.CORNER_RADIUS,
+                dzDepthInches = 24,
+                markers = listOf(
+                    MapMarker(MapMarkerType.CONSOLE, 16f, 32f),
+                    MapMarker(MapMarkerType.CONSOLE, 32f, 16f)
+                )
+            )
         ),
 
         // --- Direct Action Scenarios (ITS 17) ---
@@ -966,7 +1152,11 @@ object MissionCatalog {
                 "Без Classified, без HVT и без Retreat. Игра заканчивается в конце 3-го раунда.",
                 "Невыставленные к концу игры модели считаются убитыми."
             ),
-            roles = listOf(MissionUnitRole.LIEUTENANT)
+            roles = listOf(MissionUnitRole.LIEUTENANT),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12
+            )
         ),
         MissionDefinition(
             id = "battleground",
@@ -1002,7 +1192,12 @@ object MissionCatalog {
                 "Key Ops: выставляется моделью (не Hidden/Marker), Regular (не Irregular), не REM и не VH. Получает Dodge (+3) и Tactical Awareness.",
                 "Для доминации секторов работают правила Baggage и Shasvastii."
             ),
-            roles = listOf(MissionUnitRole.KEY_OPS_ELIGIBLE, MissionUnitRole.BAGGAGE)
+            roles = listOf(MissionUnitRole.KEY_OPS_ELIGIBLE, MissionUnitRole.BAGGAGE),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                showSectors = true
+            )
         ),
         MissionDefinition(
             id = "cutthroat",
@@ -1038,7 +1233,11 @@ object MissionCatalog {
                 "Без Loss of Lieutenant: если в тактической фазе нет лейтенанта, бесплатно назначается новый на столе (открытая информация).",
                 "Key Ops: Regular модель (не Irregular, не REM, не VH) с Dodge (+3) и Tactical Awareness."
             ),
-            roles = listOf(MissionUnitRole.LIEUTENANT, MissionUnitRole.KEY_OPS_ELIGIBLE)
+            roles = listOf(MissionUnitRole.LIEUTENANT, MissionUnitRole.KEY_OPS_ELIGIBLE),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 16
+            )
         ),
         MissionDefinition(
             id = "superiority",
@@ -1086,6 +1285,17 @@ object MissionCatalog {
                 MissionUnitRole.SPECIALIST_TROOPS,
                 MissionUnitRole.KEY_OPS_ELIGIBLE,
                 MissionUnitRole.BAGGAGE
+            ),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 12,
+                showQuadrants = true,
+                markers = listOf(
+                    MapMarker(MapMarkerType.CONSOLE, 12f, 18f),
+                    MapMarker(MapMarkerType.CONSOLE, 36f, 18f),
+                    MapMarker(MapMarkerType.CONSOLE, 12f, 30f),
+                    MapMarker(MapMarkerType.CONSOLE, 36f, 30f)
+                )
             )
         ),
         MissionDefinition(
@@ -1131,7 +1341,16 @@ object MissionCatalog {
                     effectsRu = "Normal WIP Roll (Short Skill): активировать антенну (враг может перехватить)."
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.LIEUTENANT)
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.LIEUTENANT),
+            mapSpec = MissionMapSpec(
+                layout = DeploymentLayoutType.EDGES,
+                dzDepthInches = 16,
+                markers = listOf(
+                    MapMarker(MapMarkerType.ANTENNA, 12f, 24f),
+                    MapMarker(MapMarkerType.ANTENNA, 36f, 24f),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 24f, 24f)
+                )
+            )
         )
     )
 
@@ -1172,14 +1391,15 @@ fun matchingUnitsForMissionRole(
 
     return roster.units.mapNotNull { unit ->
         val entry = catalog?.unit(unit.member)
-        val displayName = entry?.displayName ?: "#${unit.unitId}"
+        val displayName = rosterUnitOptionLabel(unit, entry)
         val reasons = mutableListOf<String>()
 
         fun skillNamesWithExtras(): List<Pair<String, List<String>>> {
-            if (entry == null || catalog == null) return emptyList()
-            return entry.skillIds.mapNotNull { id ->
-                val name = catalog.skills[id]?.name ?: return@mapNotNull null
-                name to catalog.skillExtras(entry, id)
+            val e = entry ?: return emptyList()
+            val cat = catalog ?: return emptyList()
+            return e.skillIds.mapNotNull { id ->
+                val name = cat.skills[id]?.name ?: return@mapNotNull null
+                name to cat.skillExtras(e, id)
             }
         }
 
@@ -1224,17 +1444,18 @@ fun matchingUnitsForMissionRole(
                         reasons.add(name)
                     }
                 }
-                if (entry != null && catalog != null) {
+                if (entry != null) {
                     entry.weaponIds.forEach { weaponId ->
                         val profiles = catalog.weapons[weaponId].orEmpty()
                         val weaponName = profiles.firstOrNull()?.name ?: return@forEach
                         if (weaponName.equals("D-Charges", ignoreCase = true)) {
                             if ("D-Charges" !in reasons) reasons.add("D-Charges")
                         } else if (profiles.any { p ->
-                                p.properties.any { it.equals("Anti-materiel", ignoreCase = true) }
+                                isCcWeapon(p) &&
+                                    p.properties.any { it.equals("Anti-materiel", ignoreCase = true) }
                             }
                         ) {
-                            val tag = "$weaponName (Anti-materiel)"
+                            val tag = "$weaponName (Anti-materiel CC)"
                             if (tag !in reasons) reasons.add(tag)
                         }
                     }
@@ -1268,7 +1489,7 @@ fun matchingUnitsForMissionRole(
                 }
             }
             MissionUnitRole.BAGGAGE -> {
-                if (entry != null && catalog != null) {
+                if (entry != null) {
                     entry.equipIds.forEach { id ->
                         val name = catalog.equips[id]?.name ?: return@forEach
                         if (name.equals("Baggage", ignoreCase = true) && name !in reasons) {

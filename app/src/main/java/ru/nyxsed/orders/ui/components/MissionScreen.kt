@@ -381,6 +381,11 @@ private fun MissionDetailsContent(
 
     // Deployment
     SectionCard(title = stringResource(R.string.mission_section_deployment)) {
+        MissionDeploymentMap(
+            spec = mission.mapSpec,
+            language = language
+        )
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = mission.deployment(language),
             fontSize = 12.sp,

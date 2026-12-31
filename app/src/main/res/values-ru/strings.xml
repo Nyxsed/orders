@@ -353,6 +353,7 @@
     <string name="cards_action_secure_hvt">Заменить на Secure HVT</string>
     <string name="cards_add_secure_hvt">+ Secure HVT</string>
     <string name="cards_req_label">Кто выполняет:</string>
+    <string name="cards_block_objective">Задача</string>
     <string name="cards_matching_units_title">Подходящие модели в ростере (активных: %1$d)</string>
     <string name="cards_matching_any_trooper">Любой активный боец ростера (активных: %1$d)</string>
     <string name="cards_matching_none">В текущем ростере нет подходящих моделей</string>

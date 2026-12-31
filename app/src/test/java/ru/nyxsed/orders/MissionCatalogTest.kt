@@ -55,7 +55,13 @@ class MissionCatalogTest {
             weaponProps = emptyMap(),
             weapons = mapOf(
                 17 to listOf(
-                    WeaponProfile(17, "D-Charges", "WEAPON", "1", "6", "ARM/2", "3", "AP+Exp", "", emptyList(), listOf("Anti-materiel"))
+                    WeaponProfile(17, "D-Charges", "WEAPON", "1", "6", "ARM/2", "3", "AP+Exp", "CC Mode", emptyList(), listOf("Anti-materiel", "CC"))
+                ),
+                99 to listOf(
+                    WeaponProfile(99, "Feuerbach", "WEAPON", "2", "14", "ARM", "2", "DA", "Burst Mode", emptyList(), listOf("Anti-materiel"))
+                ),
+                100 to listOf(
+                    WeaponProfile(100, "DA CC Weapon", "WEAPON", "1", "PH", "ARM", "2", "DA", "", emptyList(), listOf("Anti-materiel", "CC"))
                 )
             ),
             units = mapOf(
@@ -105,7 +111,7 @@ class MissionCatalogTest {
                 "4-1-1" to UnitCatalogEntry(
                     key = "4-1-1",
                     unitName = "Clockmaker",
-                    optionName = "Engineer",
+                    optionName = "Clockmaker (Engineer)",
                     points = 18,
                     swc = "0",
                     typeName = "LI",
@@ -115,6 +121,34 @@ class MissionCatalogTest {
                     charIds = emptyList(),
                     equipIds = emptyList(),
                     weaponIds = listOf(17)
+                ),
+                "5-1-1" to UnitCatalogEntry(
+                    key = "5-1-1",
+                    unitName = "Griffin",
+                    optionName = "Griffin (Feuerbach)",
+                    points = 35,
+                    swc = "1.5",
+                    typeName = "HI",
+                    categoryName = "Veteran Troops",
+                    stats = "W 2",
+                    skillIds = emptyList(),
+                    charIds = emptyList(),
+                    equipIds = emptyList(),
+                    weaponIds = listOf(99)
+                ),
+                "6-1-1" to UnitCatalogEntry(
+                    key = "6-1-1",
+                    unitName = "Knight",
+                    optionName = "Knight (DA CC)",
+                    points = 32,
+                    swc = "0",
+                    typeName = "HI",
+                    categoryName = "Elite Troops",
+                    stats = "W 2",
+                    skillIds = emptyList(),
+                    charIds = emptyList(),
+                    equipIds = emptyList(),
+                    weaponIds = listOf(100)
                 )
             )
         )
@@ -128,27 +162,33 @@ class MissionCatalogTest {
                 RosterUnit(id = 1, groupIndex = 0, unitId = 1, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1)),
                 RosterUnit(id = 2, groupIndex = 0, unitId = 2, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1, lieutenant = 1)),
                 RosterUnit(id = 3, groupIndex = 0, unitId = 3, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1)),
-                RosterUnit(id = 4, groupIndex = 1, unitId = 4, profileGroupId = 1, optionId = 1, orders = OrderCounts(irregular = 1))
+                RosterUnit(id = 4, groupIndex = 1, unitId = 4, profileGroupId = 1, optionId = 1, orders = OrderCounts(irregular = 1)),
+                RosterUnit(id = 5, groupIndex = 0, unitId = 5, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1)),
+                RosterUnit(id = 6, groupIndex = 0, unitId = 6, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1))
             )
         )
 
         // Specialists: Interventor (Hacker) + Clockmaker (Engineer); NonSpecCoC is excluded!
         val specs = matchingUnitsForMissionRole(MissionUnitRole.SPECIALIST_TROOPS, roster, catalog)
         assertEquals(listOf(1, 4), specs.map { it.unit.id })
+        // Display name uses optionName only, not "unitName — optionName"
+        assertEquals("Hacker", specs.first().displayName)
+        assertEquals("Clockmaker (Engineer)", specs.last().displayName)
 
         // Hackers: only Interventor
         val hackers = matchingUnitsForMissionRole(MissionUnitRole.HACKER, roster, catalog)
         assertEquals(listOf(1), hackers.map { it.unit.id })
 
-        // Engineer / D-Charges: Clockmaker
+        // Engineer / D-Charges / Anti-materiel CC: Clockmaker (4) and Knight (6), NOT Griffin Feuerbach (5)!
         val sabotage = matchingUnitsForMissionRole(MissionUnitRole.ENGINEER_OR_DCHARGES, roster, catalog)
-        assertEquals(listOf(4), sabotage.map { it.unit.id })
-        assertTrue(sabotage.first().matchedBy.contains("Engineer"))
-        assertTrue(sabotage.first().matchedBy.contains("D-Charges"))
+        assertEquals(listOf(6, 4), sabotage.map { it.unit.id })
+        assertTrue(sabotage.first { it.unit.id == 4 }.matchedBy.contains("Engineer"))
+        assertTrue(sabotage.first { it.unit.id == 4 }.matchedBy.contains("D-Charges"))
+        assertTrue(sabotage.first { it.unit.id == 6 }.matchedBy.contains("DA CC Weapon (Anti-materiel CC)"))
 
-        // Key Ops: Regular + non-REM + non-VH -> Interventor (1) and NonSpecCoC (2); excludes REM (3) and Irregular (4)
+        // Key Ops: Regular + non-REM + non-VH -> 1, 2, 5, 6; excludes REM (3) and Irregular (4)
         val keyOps = matchingUnitsForMissionRole(MissionUnitRole.KEY_OPS_ELIGIBLE, roster, catalog)
-        assertEquals(listOf(1, 2), keyOps.map { it.unit.id })
+        assertEquals(listOf(1, 2, 5, 6), keyOps.map { it.unit.id })
 
         // Baggage: Transductor Zond (3)
         val baggage = matchingUnitsForMissionRole(MissionUnitRole.BAGGAGE, roster, catalog)

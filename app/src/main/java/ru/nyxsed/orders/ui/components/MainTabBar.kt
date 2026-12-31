@@ -54,6 +54,18 @@ fun MainTabBar(
                 onClick = { onSelectTab(1) },
                 modifier = Modifier.weight(1f)
             )
+            TabButton(
+                text = stringResource(R.string.tab_mission),
+                selected = selectedTab == 2,
+                onClick = { onSelectTab(2) },
+                modifier = Modifier.weight(1f)
+            )
+            TabButton(
+                text = stringResource(R.string.tab_cards),
+                selected = selectedTab == 3,
+                onClick = { onSelectTab(3) },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

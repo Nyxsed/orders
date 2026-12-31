@@ -71,7 +71,9 @@ data class AppState(
     /** Лейтенантские приказы, снятые при Loss of LT, и группа, в которой они были. */
     val lostLieutenantGroupId: Int? = null,
     val lostLieutenantOrders: List<Order> = emptyList(),
-    val roster: ArmyRoster? = null
+    val roster: ArmyRoster? = null,
+    val classifieds: ClassifiedSessionState = ClassifiedSessionState(),
+    val mission: MissionSessionState = MissionSessionState()
 ) {
     fun canAddOrder(groupId: Int, type: OrderType): Boolean {
         val group = groups.firstOrNull { it.id == groupId } ?: return false
@@ -119,6 +121,12 @@ data class AppState(
         lostLieutenantGroupId?.let { json.put("lostLieutenantGroupId", it) }
         json.put("lostLieutenantOrders", ordersToJson(lostLieutenantOrders))
         roster?.let { json.put("roster", rosterToJson(it)) }
+        if (!classifieds.isEmpty) {
+            json.put("classifieds", classifiedStateToJson(classifieds))
+        }
+        if (!mission.isEmpty) {
+            json.put("mission", missionStateToJson(mission))
+        }
 
         val groupsArray = JSONArray()
         groups.forEach { group ->
@@ -228,6 +236,8 @@ data class AppState(
                 }
                 val lostLieutenantOrders = ordersFromJson(json.optJSONArray("lostLieutenantOrders"))
                 val roster = json.optJSONObject("roster")?.let { rosterFromJson(it) }
+                val classifieds = classifiedStateFromJson(json.optJSONObject("classifieds"))
+                val mission = missionStateFromJson(json.optJSONObject("mission"))
 
                 val groupsArray = json.optJSONArray("groups") ?: JSONArray()
                 val groups = (0 until groupsArray.length()).map { i ->
@@ -249,7 +259,9 @@ data class AppState(
                     convertedFromRegularIds = convertedFromRegularIds,
                     lostLieutenantGroupId = lostLieutenantGroupId,
                     lostLieutenantOrders = lostLieutenantOrders,
-                    roster = roster
+                    roster = roster,
+                    classifieds = classifieds,
+                    mission = mission
                 )
             } catch (_: Exception) {
                 return null

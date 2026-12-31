@@ -24,8 +24,13 @@ import ru.nyxsed.orders.model.ArmyImportPlan
 import ru.nyxsed.orders.model.ArmyImportPlanner
 import ru.nyxsed.orders.model.ArmyOrdersTable
 import ru.nyxsed.orders.model.ArmyRoster
+import ru.nyxsed.orders.model.ClassifiedDeck
+import ru.nyxsed.orders.model.ClassifiedSessionState
 import ru.nyxsed.orders.model.FireteamType
 import ru.nyxsed.orders.model.GroupLayout
+import ru.nyxsed.orders.model.MissionCatalog
+import ru.nyxsed.orders.model.MissionSelectionMode
+import ru.nyxsed.orders.model.MissionSessionState
 import ru.nyxsed.orders.model.Order
 import ru.nyxsed.orders.model.OrderType
 import ru.nyxsed.orders.model.RosterFireteam
@@ -466,7 +471,9 @@ class MainViewModel(
                 convertedFromRegularIds = emptySet(),
                 lostLieutenantGroupId = null,
                 lostLieutenantOrders = emptyList(),
-                roster = null
+                roster = null,
+                classifieds = ClassifiedSessionState(),
+                mission = MissionSessionState()
             )
         )
         return token
@@ -793,5 +800,246 @@ class MainViewModel(
         if (currentState.layout != layout) {
             updateState(currentState.copy(layout = layout))
         }
+    }
+
+    // --- Mission tab (ITS Season 17) ---
+
+    fun selectMission(missionId: String?) {
+        val current = _uiState.value
+        val validId = missionId?.takeIf { MissionCatalog.byId(it) != null }
+        val missionChanged = current.mission.selectedMissionId != validId
+        val updatedMission = current.mission.copy(selectedMissionId = validId)
+        val updatedClassifieds = if (missionChanged) {
+            ClassifiedSessionState(selectedMissionId = validId)
+        } else {
+            current.classifieds.copy(selectedMissionId = validId)
+        }
+        updateState(
+            current.copy(
+                mission = updatedMission,
+                classifieds = updatedClassifieds
+            )
+        )
+    }
+
+    fun selectRandomMission(includeDirectAction: Boolean = false) {
+        val current = _uiState.value
+        val pool = if (includeDirectAction) {
+            MissionCatalog.missions
+        } else {
+            MissionCatalog.itsScenarios
+        }
+        if (pool.isEmpty()) return
+        val currentId = current.mission.selectedMissionId
+        val candidates = pool.filterNot { it.id == currentId }.ifEmpty { pool }
+        val picked = candidates.random()
+        selectMission(picked.id)
+    }
+
+    fun lockMissionChoice(missionId: String, choiceId: String) {
+        val missionDef = MissionCatalog.byId(missionId) ?: return
+        if (missionDef.choices.none { it.id == choiceId }) return
+        val current = _uiState.value
+        updateState(
+            current.copy(
+                mission = current.mission.copy(
+                    selectedMissionId = missionId,
+                    lockedChoices = current.mission.lockedChoices + (missionId to choiceId)
+                )
+            )
+        )
+    }
+
+    fun clearMissionChoice(missionId: String) {
+        val current = _uiState.value
+        if (missionId !in current.mission.lockedChoices) return
+        updateState(
+            current.copy(
+                mission = current.mission.copy(
+                    lockedChoices = current.mission.lockedChoices - missionId
+                )
+            )
+        )
+    }
+
+    // --- Classified Objectives (Cards tab) ---
+
+    fun selectClassifiedMission(missionId: String?) {
+        val current = _uiState.value
+        if (current.classifieds.selectedMissionId == missionId) return
+        updateState(
+            current.copy(
+                classifieds = ClassifiedSessionState(selectedMissionId = missionId),
+                mission = if (missionId != null) {
+                    current.mission.copy(selectedMissionId = missionId)
+                } else {
+                    current.mission
+                }
+            )
+        )
+    }
+
+    /**
+     * Draws 2 random cards from the remaining 20-card Classified Deck for a "draw 2, keep 1" choice
+     * (or Akial Interference Round 1: pick 1 Private + 1 Common).
+     */
+    fun drawClassifiedPair() {
+        val current = _uiState.value
+        val state = current.classifieds
+        if (state.pendingOfferIds.isNotEmpty()) return
+        val used = (state.selectedCardIds + state.discardedCardIds).toSet()
+        var pool = ClassifiedDeck.cards.map { it.id }.filterNot { it in used }
+        var discarded = state.discardedCardIds
+        if (pool.size < 2) {
+            // Reshuffle discarded cards back into the deck if fewer than 2 remain.
+            pool = ClassifiedDeck.cards.map { it.id }.filterNot { it in state.selectedCardIds }
+            discarded = emptyList()
+        }
+        val offer = pool.shuffled().take(2)
+        if (offer.isEmpty()) return
+        updateState(
+            current.copy(
+                classifieds = state.copy(
+                    discardedCardIds = discarded,
+                    pendingOfferIds = offer
+                )
+            )
+        )
+    }
+
+    /**
+     * Confirms a choice from [ClassifiedSessionState.pendingOfferIds].
+     * In Akial Interference Round 1 (when no Private card has been chosen yet), the picked card
+     * becomes Private (2 OP) and the second offered card becomes the Round 1 Common card (1 OP).
+     */
+    fun pickFromClassifiedOffer(cardId: String) {
+        val current = _uiState.value
+        val state = current.classifieds
+        if (cardId !in state.pendingOfferIds) return
+        val others = state.pendingOfferIds.filterNot { it == cardId }
+        val mission = ClassifiedDeck.missionById(state.selectedMissionId)
+        val isAkialRound1 = mission?.selectionMode == MissionSelectionMode.AKIAL_INTERFERENCE &&
+            state.privateCardIds.isEmpty()
+
+        val updated = if (isAkialRound1) {
+            state.copy(
+                selectedCardIds = (state.selectedCardIds + cardId + others).distinct(),
+                privateCardIds = state.privateCardIds + cardId,
+                pendingOfferIds = emptyList()
+            )
+        } else {
+            state.copy(
+                selectedCardIds = (state.selectedCardIds + cardId).distinct(),
+                discardedCardIds = (state.discardedCardIds + others).distinct(),
+                pendingOfferIds = emptyList()
+            )
+        }
+        updateState(current.copy(classifieds = updated))
+    }
+
+    fun cancelClassifiedOffer() {
+        val current = _uiState.value
+        if (current.classifieds.pendingOfferIds.isEmpty()) return
+        updateState(
+            current.copy(
+                classifieds = current.classifieds.copy(pendingOfferIds = emptyList())
+            )
+        )
+    }
+
+    /** Instantly draws [count] random cards not currently selected or discarded. */
+    fun drawRandomClassifieds(count: Int) {
+        if (count <= 0) return
+        val current = _uiState.value
+        val state = current.classifieds
+        val used = (state.selectedCardIds + state.discardedCardIds).toSet()
+        var pool = ClassifiedDeck.cards.map { it.id }.filterNot { it in used }
+        var discarded = state.discardedCardIds
+        if (pool.size < count) {
+            pool = ClassifiedDeck.cards.map { it.id }.filterNot { it in state.selectedCardIds }
+            discarded = emptyList()
+        }
+        val drawn = pool.shuffled().take(count)
+        if (drawn.isEmpty()) return
+        val mission = ClassifiedDeck.missionById(state.selectedMissionId)
+        val newPrivates = if (
+            mission?.selectionMode == MissionSelectionMode.AKIAL_INTERFERENCE &&
+            state.privateCardIds.isEmpty()
+        ) {
+            state.privateCardIds + drawn.first()
+        } else {
+            state.privateCardIds
+        }
+        updateState(
+            current.copy(
+                classifieds = state.copy(
+                    selectedCardIds = (state.selectedCardIds + drawn).distinct(),
+                    discardedCardIds = discarded,
+                    pendingOfferIds = emptyList(),
+                    privateCardIds = newPrivates
+                )
+            )
+        )
+    }
+
+    fun toggleManualClassifiedCard(cardId: String) {
+        if (ClassifiedDeck.byId(cardId) == null) return
+        val current = _uiState.value
+        val state = current.classifieds
+        val updated = if (cardId in state.selectedCardIds) {
+            state.copy(
+                selectedCardIds = state.selectedCardIds.filterNot { it == cardId },
+                completedCardIds = state.completedCardIds - cardId,
+                privateCardIds = state.privateCardIds - cardId
+            )
+        } else {
+            state.copy(
+                selectedCardIds = state.selectedCardIds + cardId,
+                discardedCardIds = state.discardedCardIds.filterNot { it == cardId }
+            )
+        }
+        updateState(current.copy(classifieds = updated))
+    }
+
+    fun toggleClassifiedCompleted(cardId: String) {
+        val current = _uiState.value
+        val state = current.classifieds
+        if (cardId !in state.selectedCardIds) return
+        val completed = if (cardId in state.completedCardIds) {
+            state.completedCardIds - cardId
+        } else {
+            state.completedCardIds + cardId
+        }
+        updateState(current.copy(classifieds = state.copy(completedCardIds = completed)))
+    }
+
+    fun replaceClassifiedWithSecureHvt(cardId: String) {
+        val current = _uiState.value
+        val state = current.classifieds
+        if (cardId !in state.selectedCardIds) return
+        if (ClassifiedDeck.SECURE_HVT_ID in state.selectedCardIds) return
+        val newSelected = state.selectedCardIds.map {
+            if (it == cardId) ClassifiedDeck.SECURE_HVT_ID else it
+        }
+        updateState(
+            current.copy(
+                classifieds = state.copy(
+                    selectedCardIds = newSelected,
+                    completedCardIds = state.completedCardIds - cardId,
+                    discardedCardIds = (state.discardedCardIds + cardId).distinct(),
+                    privateCardIds = state.privateCardIds - cardId
+                )
+            )
+        )
+    }
+
+    fun clearClassifiedSession() {
+        val current = _uiState.value
+        val state = current.classifieds
+        updateState(
+            current.copy(
+                classifieds = ClassifiedSessionState(selectedMissionId = state.selectedMissionId)
+            )
+        )
     }
 }

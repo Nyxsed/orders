@@ -1,0 +1,177 @@
+package ru.nyxsed.orders
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.nyxsed.orders.model.AppState
+import ru.nyxsed.orders.model.ArmyCatalog
+import ru.nyxsed.orders.model.ArmyRoster
+import ru.nyxsed.orders.model.KeywordEntry
+import ru.nyxsed.orders.model.MissionCatalog
+import ru.nyxsed.orders.model.MissionSessionState
+import ru.nyxsed.orders.model.MissionUnitRole
+import ru.nyxsed.orders.model.OrderCounts
+import ru.nyxsed.orders.model.RosterUnit
+import ru.nyxsed.orders.model.UnitCatalogEntry
+import ru.nyxsed.orders.model.WeaponProfile
+import ru.nyxsed.orders.model.matchingUnitsForMissionRole
+
+class MissionCatalogTest {
+
+    @Test
+    fun catalogContainsAll20ItsSeason17ScenariosAndChoices() {
+        assertEquals(20, MissionCatalog.missions.size)
+        assertEquals(15, MissionCatalog.itsScenarios.size)
+        assertEquals(5, MissionCatalog.directActionScenarios.size)
+        assertEquals(20, MissionCatalog.missions.map { it.id }.distinct().size)
+
+        val doubleBind = MissionCatalog.byId("double_bind")
+        assertNotNull(doubleBind)
+        assertEquals(listOf("encryption", "sabotage", "secure_vector"), doubleBind!!.choices.map { it.id })
+
+        val criticalIntervention = MissionCatalog.byId("critical_intervention")
+        assertNotNull(criticalIntervention)
+        assertEquals(listOf("attacker", "defender"), criticalIntervention!!.choices.map { it.id })
+    }
+
+    @Test
+    fun matchesRosterUnitsForMissionRoles() {
+        val catalog = ArmyCatalog(
+            version = "test",
+            types = mapOf(1 to "LI", 5 to "REM", 3 to "HI"),
+            categories = emptyMap(),
+            chars = emptyMap(),
+            skills = mapOf(
+                26 to KeywordEntry("Chain of Command", ""),
+                49 to KeywordEntry("Engineer", ""),
+                53 to KeywordEntry("Doctor", ""),
+                1000 to KeywordEntry("Hacker", "")
+            ),
+            equips = mapOf(
+                200 to KeywordEntry("Baggage", "")
+            ),
+            ammo = emptyMap(),
+            weaponProps = emptyMap(),
+            weapons = mapOf(
+                17 to listOf(
+                    WeaponProfile(17, "D-Charges", "WEAPON", "1", "6", "ARM/2", "3", "AP+Exp", "", emptyList(), listOf("Anti-materiel"))
+                )
+            ),
+            units = mapOf(
+                "1-1-1" to UnitCatalogEntry(
+                    key = "1-1-1",
+                    unitName = "Interventor",
+                    optionName = "Hacker",
+                    points = 25,
+                    swc = "0.5",
+                    typeName = "LI",
+                    categoryName = "Line Troops",
+                    stats = "W 1",
+                    skillIds = listOf(1000),
+                    charIds = emptyList(),
+                    equipIds = emptyList(),
+                    weaponIds = emptyList()
+                ),
+                "2-1-1" to UnitCatalogEntry(
+                    key = "2-1-1",
+                    unitName = "NonSpecCoC",
+                    optionName = "CoC",
+                    points = 30,
+                    swc = "0",
+                    typeName = "HI",
+                    categoryName = "Elite Troops",
+                    stats = "W 2",
+                    skillIds = listOf(26),
+                    charIds = emptyList(),
+                    equipIds = emptyList(),
+                    weaponIds = emptyList(),
+                    skillExtras = mapOf(26 to listOf("Non Specialist"))
+                ),
+                "3-1-1" to UnitCatalogEntry(
+                    key = "3-1-1",
+                    unitName = "Transductor Zond",
+                    optionName = "Baggage REM",
+                    points = 8,
+                    swc = "0",
+                    typeName = "REM",
+                    categoryName = "Support Troops",
+                    stats = "W 1",
+                    skillIds = emptyList(),
+                    charIds = emptyList(),
+                    equipIds = listOf(200),
+                    weaponIds = emptyList()
+                ),
+                "4-1-1" to UnitCatalogEntry(
+                    key = "4-1-1",
+                    unitName = "Clockmaker",
+                    optionName = "Engineer",
+                    points = 18,
+                    swc = "0",
+                    typeName = "LI",
+                    categoryName = "Support Troops",
+                    stats = "W 1",
+                    skillIds = listOf(49),
+                    charIds = emptyList(),
+                    equipIds = emptyList(),
+                    weaponIds = listOf(17)
+                )
+            )
+        )
+
+        val roster = ArmyRoster(
+            armyName = "Test",
+            sectorialId = 503,
+            sectorialName = "Bakunin",
+            maxPoints = 300,
+            units = listOf(
+                RosterUnit(id = 1, groupIndex = 0, unitId = 1, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1)),
+                RosterUnit(id = 2, groupIndex = 0, unitId = 2, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1, lieutenant = 1)),
+                RosterUnit(id = 3, groupIndex = 0, unitId = 3, profileGroupId = 1, optionId = 1, orders = OrderCounts(regular = 1)),
+                RosterUnit(id = 4, groupIndex = 1, unitId = 4, profileGroupId = 1, optionId = 1, orders = OrderCounts(irregular = 1))
+            )
+        )
+
+        // Specialists: Interventor (Hacker) + Clockmaker (Engineer); NonSpecCoC is excluded!
+        val specs = matchingUnitsForMissionRole(MissionUnitRole.SPECIALIST_TROOPS, roster, catalog)
+        assertEquals(listOf(1, 4), specs.map { it.unit.id })
+
+        // Hackers: only Interventor
+        val hackers = matchingUnitsForMissionRole(MissionUnitRole.HACKER, roster, catalog)
+        assertEquals(listOf(1), hackers.map { it.unit.id })
+
+        // Engineer / D-Charges: Clockmaker
+        val sabotage = matchingUnitsForMissionRole(MissionUnitRole.ENGINEER_OR_DCHARGES, roster, catalog)
+        assertEquals(listOf(4), sabotage.map { it.unit.id })
+        assertTrue(sabotage.first().matchedBy.contains("Engineer"))
+        assertTrue(sabotage.first().matchedBy.contains("D-Charges"))
+
+        // Key Ops: Regular + non-REM + non-VH -> Interventor (1) and NonSpecCoC (2); excludes REM (3) and Irregular (4)
+        val keyOps = matchingUnitsForMissionRole(MissionUnitRole.KEY_OPS_ELIGIBLE, roster, catalog)
+        assertEquals(listOf(1, 2), keyOps.map { it.unit.id })
+
+        // Baggage: Transductor Zond (3)
+        val baggage = matchingUnitsForMissionRole(MissionUnitRole.BAGGAGE, roster, catalog)
+        assertEquals(listOf(3), baggage.map { it.unit.id })
+
+        // Lieutenant: NonSpecCoC (2)
+        val lt = matchingUnitsForMissionRole(MissionUnitRole.LIEUTENANT, roster, catalog)
+        assertEquals(listOf(2), lt.map { it.unit.id })
+    }
+
+    @Test
+    fun appStateSerializesMissionSessionAndLockedChoices() {
+        val original = AppState.createInitialState().copy(
+            mission = MissionSessionState(
+                selectedMissionId = "double_bind",
+                lockedChoices = mapOf(
+                    "double_bind" to "sabotage",
+                    "critical_intervention" to "attacker"
+                )
+            )
+        )
+        val restored = AppState.fromJson(original.toJson())
+        assertNotNull(restored)
+        assertEquals(original.mission, restored!!.mission)
+    }
+}

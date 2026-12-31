@@ -36,12 +36,14 @@ import ru.nyxsed.orders.R
 import ru.nyxsed.orders.model.ArmyImportPlan
 import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.OrderGroup
+import ru.nyxsed.orders.ui.components.CardsScreen
 import ru.nyxsed.orders.ui.components.DataUpdateDialog
 import ru.nyxsed.orders.ui.components.GroupSection
 import ru.nyxsed.orders.ui.components.GroupSectionDefaults
 import ru.nyxsed.orders.ui.components.HelpDialog
 import ru.nyxsed.orders.ui.components.ImportArmyDialog
 import ru.nyxsed.orders.ui.components.MainTabBar
+import ru.nyxsed.orders.ui.components.MissionScreen
 import ru.nyxsed.orders.ui.components.OptionsScreen
 import ru.nyxsed.orders.ui.components.ResetConfirmDialog
 import ru.nyxsed.orders.ui.components.RosterScreen
@@ -236,7 +238,7 @@ fun MainScreen(
                     }
                 }
             }
-        } else {
+        } else if (selectedTab == 1) {
             RosterScreen(
                 roster = uiState.roster,
                 catalog = catalog,
@@ -256,6 +258,39 @@ fun MainScreen(
                 },
                 onSavedListsClick = { showListsScreen = true },
                 onOptionsClick = { showOptionsScreen = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else if (selectedTab == 2) {
+            MissionScreen(
+                missionState = uiState.mission,
+                roster = uiState.roster,
+                catalog = catalog,
+                onSelectMission = { viewModel.selectMission(it) },
+                onRandomMission = { includeDirect -> viewModel.selectRandomMission(includeDirect) },
+                onLockChoice = { missionId, choiceId -> viewModel.lockMissionChoice(missionId, choiceId) },
+                onClearChoice = { missionId -> viewModel.clearMissionChoice(missionId) },
+                onOpenCardsTab = { selectedTab = 3 },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else {
+            CardsScreen(
+                classifiedState = uiState.classifieds,
+                roster = uiState.roster,
+                catalog = catalog,
+                onSelectMission = { viewModel.selectClassifiedMission(it) },
+                onOpenMissionTab = { selectedTab = 2 },
+                onDrawPair = { viewModel.drawClassifiedPair() },
+                onPickOffer = { viewModel.pickFromClassifiedOffer(it) },
+                onCancelOffer = { viewModel.cancelClassifiedOffer() },
+                onDrawRandom = { viewModel.drawRandomClassifieds(it) },
+                onToggleManualCard = { viewModel.toggleManualClassifiedCard(it) },
+                onToggleCompleted = { viewModel.toggleClassifiedCompleted(it) },
+                onReplaceWithSecureHvt = { viewModel.replaceClassifiedWithSecureHvt(it) },
+                onClearSession = { viewModel.clearClassifiedSession() },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

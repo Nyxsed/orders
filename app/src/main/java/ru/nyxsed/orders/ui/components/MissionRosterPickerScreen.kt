@@ -60,6 +60,7 @@ private fun shortRoleLabel(role: MissionUnitRole, language: String): String = wh
     MissionUnitRole.DOCTOR_PARAMEDIC -> "Doctor / Paramedic"
     MissionUnitRole.OUTBREAK_SPECIALIST -> if (language == "ru") "Doc / Para / SpecOp" else "Doc / Para / SpecOp"
     MissionUnitRole.HACKER -> if (language == "ru") "Хакеры" else "Hackers"
+    MissionUnitRole.ENGINEER_HACKER_DEACTIVATOR -> "Eng / Hack / Deact"
     MissionUnitRole.ENGINEER_OR_DCHARGES -> "Eng / D-Ch / AM CC"
     MissionUnitRole.BOOTY -> "Booty"
     MissionUnitRole.LIEUTENANT -> "LT"

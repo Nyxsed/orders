@@ -8,6 +8,7 @@ import ru.nyxsed.orders.model.AppState
 import ru.nyxsed.orders.model.ArmyCatalog
 import ru.nyxsed.orders.model.ArmyRoster
 import ru.nyxsed.orders.model.KeywordEntry
+import ru.nyxsed.orders.model.MapMarkerType
 import ru.nyxsed.orders.model.MissionCatalog
 import ru.nyxsed.orders.model.MissionSessionState
 import ru.nyxsed.orders.model.MissionUnitRole
@@ -31,6 +32,27 @@ class MissionCatalogTest {
         val doubleBind = MissionCatalog.byId("double_bind")
         assertNotNull(doubleBind)
         assertEquals(listOf("encryption", "sabotage", "secure_vector"), doubleBind!!.choices.map { it.id })
+        assertEquals(listOf("ACTIVATE ANTENNA", "ACTIVATE ANTENNA (DESTROYED)"), doubleBind.uniqueSkills.map { it.name })
+        assertEquals(MissionUnitRole.SPECIALIST_TROOPS, doubleBind.uniqueSkills[0].requiredRole)
+        assertEquals(MissionUnitRole.HACKER, doubleBind.uniqueSkills[1].requiredRole)
+
+        // Data-Harvest: 3 Tech-Coffins on centerline, NO ZO markers on map, 3 scenario skills
+        val dataHarvest = MissionCatalog.byId("data_harvest")!!
+        assertEquals(3, dataHarvest.mapSpec.markers.count { it.type == MapMarkerType.TECH_COFFIN })
+        assertEquals(0, dataHarvest.mapSpec.markers.count { it.type == MapMarkerType.ZONE })
+        assertEquals(3, dataHarvest.uniqueSkills.size)
+        assertEquals(MissionUnitRole.ENGINEER_HACKER_DEACTIVATOR, dataHarvest.uniqueSkills[2].requiredRole)
+
+        // The Dig: 3 Consoles along diagonal + 2 scenario skills
+        val theDig = MissionCatalog.byId("the_dig")!!
+        assertEquals(3, theDig.mapSpec.markers.count { it.type == MapMarkerType.CONSOLE })
+        assertEquals(2, theDig.uniqueSkills.size)
+
+        // Neutralization: 2 Tech Boxes + 4 Neutralizing Antennas + 4 Neutralization Areas
+        val neutralization = MissionCatalog.byId("neutralization")!!
+        assertEquals(2, neutralization.mapSpec.markers.count { it.type == MapMarkerType.TECH_COFFIN })
+        assertEquals(4, neutralization.mapSpec.markers.count { it.type == MapMarkerType.ANTENNA })
+        assertEquals(4, neutralization.mapSpec.markers.count { it.type == MapMarkerType.ZONE })
 
         val criticalIntervention = MissionCatalog.byId("critical_intervention")
         assertNotNull(criticalIntervention)

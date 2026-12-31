@@ -31,17 +31,43 @@ enum class MapMarkerType(val shortCode: String, val labelEn: String, val labelRu
     fun label(language: String): String = if (language == "ru") labelRu else labelEn
 }
 
-/** Coordinates in inches on a standard 300-pt 48×48" table (origin top-left). */
+enum class MarkerXAnchor {
+    /** Scales proportionally with table width (x / 48 * tableWidth). */
+    PROPORTIONAL,
+    /** Fixed distance in inches from the left edge (x inches). */
+    FROM_LEFT,
+    /** Fixed distance in inches from the right edge (tableWidth - x inches). */
+    FROM_RIGHT,
+    /** Fixed offset in inches from horizontal center (tableWidth / 2 + x). */
+    FROM_CENTER
+}
+
+enum class MarkerYAnchor {
+    /** Scales proportionally with table height (y / 48 * tableHeight). */
+    PROPORTIONAL,
+    /** Placed on the top DZ front edge (y = dzDepth). */
+    TOP_DZ_EDGE,
+    /** Placed on the bottom DZ front edge (y = tableHeight - dzDepth). */
+    BOTTOM_DZ_EDGE,
+    /** Placed on the horizontal centerline (y = tableHeight / 2). */
+    CENTERLINE
+}
+
+/** Coordinates in inches on a standard 300-pt 48×48" table (origin top-left), with optional fixed anchors. */
 data class MapMarker(
     val type: MapMarkerType,
     val x: Float,
-    val y: Float
+    val y: Float,
+    val xAnchor: MarkerXAnchor = MarkerXAnchor.PROPORTIONAL,
+    val yAnchor: MarkerYAnchor = MarkerYAnchor.PROPORTIONAL
 )
 
 data class MissionMapSpec(
     val layout: DeploymentLayoutType,
     val dzDepthInches: Int = 12,
+    val dzDepth150Inches: Int? = null,
     val exclusionZone: Boolean = false,
+    val exclusionZone150Inches: Float = 4f,
     val centerBoxSizeInches: Int = 0,
     val showSectors: Boolean = false,
     val showQuadrants: Boolean = false,
@@ -64,12 +90,16 @@ enum class MissionUnitRole(val labelEn: String, val labelRu: String) {
         "Doctor, Paramedic или Specialist Operative"
     ),
     HACKER(
-        "Hackers (preferred for Consoles)",
-        "Хакеры (приоритет для консолей)"
+        "Hackers (preferred for Consoles / Destroyed Antennas)",
+        "Хакеры (консоли / уничтоженные антенны)"
+    ),
+    ENGINEER_HACKER_DEACTIVATOR(
+        "Engineer, Hacker, or Deactivator",
+        "Engineer, Hacker или Deactivator"
     ),
     ENGINEER_OR_DCHARGES(
-        "Engineer, D-Charges, or Anti-materiel CC",
-        "Engineer, D-Charges или Anti-materiel CC"
+        "D-Charges or Anti-materiel CC (Engineer for repair)",
+        "D-Charges или Anti-materiel CC (Engineer для ремонта)"
     ),
     BOOTY(
         "Booty (auto-pass Panoply)",
@@ -111,7 +141,9 @@ data class MissionSkillInfo(
     val requirementsEn: String,
     val requirementsRu: String,
     val effectsEn: String,
-    val effectsRu: String
+    val effectsRu: String,
+    val requiredRole: MissionUnitRole? = null,
+    val skillType: String = "Short Skill"
 ) {
     fun requirements(language: String): String = if (language == "ru") requirementsRu else requirementsEn
     fun effects(language: String): String = if (language == "ru") effectsRu else effectsEn
@@ -245,14 +277,16 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Akial Antenna + accomplished Common Classified with matching symbol.",
                     requirementsRu = "Специалист в контакте с антенной Akial + выполненная Общая карта с тем же символом.",
                     effectsEn = "Normal WIP Roll (Short Skill): cancel opponent's accomplished Common Classified with the same symbol.",
-                    effectsRu = "Normal WIP Roll (Short Skill): отменяет выполненную Общую карту противника с тем же символом."
+                    effectsRu = "Normal WIP Roll (Short Skill): отменяет выполненную Общую карту противника с тем же символом.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 ),
                 MissionSkillInfo(
                     name = "Filter the Signal",
                     requirementsEn = "Specialist Troop in Silhouette contact with Akial Antenna.",
                     requirementsRu = "Специалист в контакте с антенной Akial.",
                     effectsEn = "Short Skill (no Roll): replace a current Common Classified with a new card from the deck.",
-                    effectsRu = "Short Skill (без броска): заменить текущую Общую карту на новую из колоды."
+                    effectsRu = "Short Skill (без броска): заменить текущую Общую карту на новую из колоды.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
@@ -302,7 +336,8 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Central Antenna.",
                     requirementsRu = "Специалист в контакте с центральной антенной.",
                     effectsEn = "Normal WIP Roll (Short Skill): Antenna becomes Activated for your side.",
-                    effectsRu = "Normal WIP Roll (Short Skill): антенна активируется за вашу сторону."
+                    effectsRu = "Normal WIP Roll (Short Skill): антенна активируется за вашу сторону.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
@@ -354,21 +389,25 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Beacon (once per Round per Specialist).",
                     requirementsRu = "Специалист в контакте с маяком (1 раз за раунд на специалиста).",
                     effectsEn = "Short Skill (no Roll): move Beacon up to 4\".",
-                    effectsRu = "Short Skill (без броска): переместить маяк до 4\"."
+                    effectsRu = "Short Skill (без броска): переместить маяк до 4\".",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 ),
                 MissionSkillInfo(
                     name = "Activate Console",
                     requirementsEn = "Specialist Troop in contact with Console; no trooper in contact with Beacon.",
                     requirementsRu = "Специалист в контакте с консолью; никто не в контакте с маяком.",
                     effectsEn = "Normal WIP Roll: Nudge (≤2\") or Magnetize (≤6\" toward table center).",
-                    effectsRu = "Normal WIP Roll: Nudge (≤2\") или Magnetize (≤6\" к центру стола)."
+                    effectsRu = "Normal WIP Roll: Nudge (≤2\") или Magnetize (≤6\" к центру стола).",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
             mapSpec = MissionMapSpec(
                 layout = DeploymentLayoutType.EDGES,
                 dzDepthInches = 16,
+                dzDepth150Inches = 12,
                 exclusionZone = true,
+                exclusionZone150Inches = 2f,
                 markers = listOf(
                     MapMarker(MapMarkerType.BEACON, 24f, 24f),
                     MapMarker(MapMarkerType.CONSOLE, 12f, 24f),
@@ -427,7 +466,8 @@ object MissionCatalog {
                     requirementsEn = "Any Trooper in Silhouette contact with Panoply.",
                     requirementsRu = "Любой боец в контакте с Panoply.",
                     effectsEn = "Normal WIP Roll (Booty auto-passes): gain D-Charges or Panoply Chart roll.",
-                    effectsRu = "Normal WIP Roll (Booty без броска): получить D-Charges или предмет по таблице Panoply."
+                    effectsRu = "Normal WIP Roll (Booty без броска): получить D-Charges или предмет по таблице Panoply.",
+                    requiredRole = MissionUnitRole.BOOTY
                 )
             ),
             roles = listOf(MissionUnitRole.ENGINEER_OR_DCHARGES, MissionUnitRole.BOOTY),
@@ -479,7 +519,16 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Inhibitor Antenna.",
                     requirementsRu = "Специалист в контакте с Inhibitor Antenna.",
                     effectsEn = "Normal WIP Roll: Unlock Data Console OR Activate/Deactivate Server Room Defense System.",
-                    effectsRu = "Normal WIP Roll: разблокировать консоль данных или вкл/выкл систему защиты серверной."
+                    effectsRu = "Normal WIP Roll: разблокировать консоль данных или вкл/выкл систему защиты серверной.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
+                ),
+                MissionSkillInfo(
+                    name = "Extract Data Pack",
+                    requirementsEn = "Attacker Specialist Troop in Silhouette contact with Data Console.",
+                    requirementsRu = "Специалист Атакующего в контакте с консолью данных.",
+                    effectsEn = "Normal WIP-6 Roll (or Normal WIP if Console is Unlocked) to extract the Data Pack.",
+                    effectsRu = "Normal WIP-6 Roll (или обычный WIP, если консоль разблокирована) для извлечения Data Pack.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
@@ -582,10 +631,11 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Antenna.",
                     requirementsRu = "Специалист в контакте с антенной.",
                     effectsEn = "Normal WIP Roll (Short Skill): activate Antenna (opponent can flip it back).",
-                    effectsRu = "Normal WIP Roll (Short Skill): активировать антенну (противник может перехватить)."
+                    effectsRu = "Normal WIP Roll (Short Skill): активировать антенну (противник может перехватить).",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.BAGGAGE),
             mapSpec = MissionMapSpec(
                 layout = DeploymentLayoutType.CROSSING_LINES,
                 dzDepthInches = 12,
@@ -624,22 +674,53 @@ object MissionCatalog {
                 "Карты Classified (2 на игрока) — по 1 OP."
             ),
             specialRulesEn = listOf(
-                "Specialists interact with Tech-Coffins / Designated Zones to activate Data-Harvesters.",
-                "Prevent opponent from maintaining Active Data-Harvesters in your half."
+                "3 Tech-Coffins on the centerline (center and 4\" from left/right edges). Each Tech-Coffin contains 2 Data-Harvesters.",
+                "Before deployment, each player places 2 Circular Template Designated Zones (1 inside enemy DZ, 1 outside enemy DZ in enemy half).",
+                "Models carry max 1 Data-Harvester (Baggage models can carry up to 2). Place it totally inside your Designated Zone (Short Skill, no Roll) to activate."
             ),
             specialRulesRu = listOf(
-                "Специалисты взаимодействуют с Tech-Coffins и целевыми зонами для активации Data-Harvesters.",
-                "Не допускайте удержания вражеских Data-Harvesters на вашей половине стола."
+                "3 Tech-Coffin на центральной линии (в центре и в 4\" от левого/правого краёв). В каждом Tech-Coffin по 2 Data-Harvester.",
+                "До деплоя каждый игрок выставляет 2 круглых шаблона Designated Zones (1 в DZ врага, 1 на половине врага вне DZ).",
+                "Модель несёт макс. 1 Data-Harvester (модели с Baggage — до 2). Выложить целиком в свою Designated Zone — Short Skill без броска (становится Active)."
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            uniqueSkills = listOf(
+                MissionSkillInfo(
+                    name = "EXTRACT DATA-HARVESTER",
+                    requirementsEn = "Only Specialist Troops in base contact with a Tech-Coffin.",
+                    requirementsRu = "Только Specialist Troops в базовом контакте с Tech-Coffin.",
+                    effectsEn = "Normal WIP Roll (repeatable): extract 1 Inactive Data-Harvester. Remove Tech-Coffin when both are extracted.",
+                    effectsRu = "Normal WIP Roll (повторяемый): извлечь 1 неактивный Data-Harvester. Когда оба извлечены, Tech-Coffin убирается.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
+                ),
+                MissionSkillInfo(
+                    name = "PICK UP DATA-HARVESTER",
+                    requirementsEn = "Any Trooper in Silhouette contact with an unclaimed Inactive Data-Harvester or allied carrier.",
+                    requirementsRu = "Любой боец в контакте с бесхозным неактивным Data-Harvester или союзником-носителем.",
+                    effectsEn = "Short Skill (no Roll): pick up the Inactive Data-Harvester (Baggage models carry up to 2).",
+                    effectsRu = "Short Skill (без броска): подобрать неактивный Data-Harvester (модели с Baggage несут до 2).",
+                    requiredRole = MissionUnitRole.BAGGAGE
+                ),
+                MissionSkillInfo(
+                    name = "NEUTRALIZE DATA-HARVESTER",
+                    requirementsEn = "Only Engineer, Hacker, or Deactivator in base contact with an Active Data-Harvester.",
+                    requirementsRu = "Только Engineer, Hacker или Deactivator в базовом контакте с активным Data-Harvester.",
+                    effectsEn = "Normal WIP Roll (repeatable): Neutralize and remove the Active Data-Harvester from the table.",
+                    effectsRu = "Normal WIP Roll (повторяемый): нейтрализовать и убрать активный Data-Harvester со стола.",
+                    requiredRole = MissionUnitRole.ENGINEER_HACKER_DEACTIVATOR
+                )
+            ),
+            roles = listOf(
+                MissionUnitRole.SPECIALIST_TROOPS,
+                MissionUnitRole.ENGINEER_HACKER_DEACTIVATOR,
+                MissionUnitRole.BAGGAGE
+            ),
             mapSpec = MissionMapSpec(
                 layout = DeploymentLayoutType.EDGES,
                 dzDepthInches = 12,
                 markers = listOf(
-                    MapMarker(MapMarkerType.TECH_COFFIN, 12f, 24f),
-                    MapMarker(MapMarkerType.TECH_COFFIN, 36f, 24f),
-                    MapMarker(MapMarkerType.ZONE, 24f, 8f),
-                    MapMarker(MapMarkerType.ZONE, 24f, 40f)
+                    MapMarker(MapMarkerType.TECH_COFFIN, 4f, 24f, MarkerXAnchor.FROM_LEFT, MarkerYAnchor.CENTERLINE),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 0f, 24f, MarkerXAnchor.FROM_CENTER, MarkerYAnchor.CENTERLINE),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 4f, 24f, MarkerXAnchor.FROM_RIGHT, MarkerYAnchor.CENTERLINE)
                 )
             )
         ),
@@ -667,13 +748,33 @@ object MissionCatalog {
             ),
             specialRulesEn = listOf(
                 "The player who chose Deployment picks 1 of the 3 Main Objective sets (Encryption, Sabotage, or Secure Vector); the opponent then picks 1 of the remaining 2.",
-                "Antennas can be activated by Specialists (Encryption) or destroyed (Sabotage; Engineers / GizmoKit / Anti-materiel).",
-                "Zones of Influence are Zones of Operations dominated by Army Points (Secure Vector)."
+                "Antennas: ARM 5, BTS 5, STR 3, Fixed CC Roll 8 (Stun PS 5, ignores Immunity BTS/Enhanced), GizmoKit PH 9. Only targeted by Sabotage player using Anti-materiel CC or D-Charges (max 1 destroyed per turn).",
+                "A Destroyed Activated Antenna still counts as Activated; Hackers can activate destroyed antennas via ACTIVATE ANTENNA (DESTROYED).",
+                "Zones of Influence are Circular Templates centered on each Antenna (Baggage +20 pts, Shasvastii apply)."
             ),
             specialRulesRu = listOf(
                 "Игрок, выбравший сторону (Deployment), первым выбирает 1 из 3 наборов целей (Encryption, Sabotage или Secure Vector); противник выбирает 1 из оставшихся 2.",
-                "Антенны активируются специалистами (Encryption) или уничтожаются (Sabotage; Engineer / GizmoKit / Anti-materiel).",
-                "Зоны влияния (Zones of Influence) доминируются по очкам армии (Secure Vector)."
+                "Антенны: ARM 5, BTS 5, STR 3, фикс. CC 8 (Stun PS 5, игнор Immunity BTS/Enhanced), GizmoKit PH 9. Уничтожаются только игроком с Sabotage через Anti-materiel CC или D-Charges (макс. 1 за ход).",
+                "Уничтоженная активированная антенна остаётся активированной; хакеры могут активировать уничтоженную антенну через ACTIVATE ANTENNA (DESTROYED).",
+                "Зоны влияния — круглые шаблоны вокруг каждой антенны (работают Baggage +20 очк. и Shasvastii)."
+            ),
+            uniqueSkills = listOf(
+                MissionSkillInfo(
+                    name = "ACTIVATE ANTENNA",
+                    requirementsEn = "Only Specialist Troops in Silhouette contact with the Antenna.",
+                    requirementsRu = "Только Specialist Troops в контакте силуэтов с антенной.",
+                    effectsEn = "Normal WIP Roll (repeatable): Activate the Antenna (opponent can reactivate to flip).",
+                    effectsRu = "Normal WIP Roll (повторяемый): активировать антенну (противник может перехватить).",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
+                ),
+                MissionSkillInfo(
+                    name = "ACTIVATE ANTENNA (DESTROYED)",
+                    requirementsEn = "Only Hackers totally inside a Zone of Influence whose Antenna has been Destroyed.",
+                    requirementsRu = "Только Hacker полностью внутри Zone of Influence уничтоженной антенны.",
+                    effectsEn = "Normal WIP-3 Roll (repeatable): Activate the Destroyed Antenna.",
+                    effectsRu = "Normal WIP-3 Roll (повторяемый): активировать уничтоженную антенну.",
+                    requiredRole = MissionUnitRole.HACKER
+                )
             ),
             choicePromptEn = "Choose your Main Objective set",
             choicePromptRu = "Выберите ваш набор основных целей",
@@ -692,7 +793,7 @@ object MissionCatalog {
                         "В конце каждого раунда: иметь активированную антенну — 1 OP.",
                         "В конце каждого раунда: иметь 2 и более активированных антенн — +1 OP (макс. 2 OP за раунд)."
                     ),
-                    extraRoles = listOf(MissionUnitRole.SPECIALIST_TROOPS)
+                    extraRoles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.HACKER)
                 ),
                 MissionChoiceOption(
                     id = "sabotage",
@@ -775,7 +876,8 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop (Round 2+) in contact with Extraction Console while CivEvacing a Civilian or enemy HVT.",
                     requirementsRu = "Специалист (с 2-го раунда) в контакте с консолью эвакуации, ведущий гражданского или вражеского HVT.",
                     effectsEn = "Normal WIP Roll (Short Skill): Civilian/HVT is removed from the table as Extracted.",
-                    effectsRu = "Normal WIP Roll (Short Skill): гражданский/HVT убирается со стола как эвакуированный."
+                    effectsRu = "Normal WIP Roll (Short Skill): гражданский/HVT убирается со стола как эвакуированный.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
@@ -834,7 +936,8 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Console.",
                     requirementsRu = "Специалист в контакте с консолью.",
                     effectsEn = "Normal WIP Roll (Short Skill): activate Console and manipulate enemy Beacons.",
-                    effectsRu = "Normal WIP Roll (Short Skill): активировать консоль и воздействовать на вражеский маяк."
+                    effectsRu = "Normal WIP Roll (Short Skill): активировать консоль и воздействовать на вражеский маяк.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
@@ -945,25 +1048,38 @@ object MissionCatalog {
             ),
             uniqueSkills = listOf(
                 MissionSkillInfo(
-                    name = "Extract Hyperthermal Tech",
-                    requirementsEn = "Specialist Troop in Silhouette contact with Hyperthermal Tech Box.",
-                    requirementsRu = "Специалист в контакте с ящиком Hyperthermal Tech.",
-                    effectsEn = "Normal WIP Roll (Short Skill): pick up a Hyperthermal Tech token.",
-                    effectsRu = "Normal WIP Roll (Short Skill): забрать жетон Hyperthermal Tech."
+                    name = "EXTRACT HYPERTHERMAL TECH",
+                    requirementsEn = "Only Specialist Troops in base contact with a Hyperthermal Tech Box.",
+                    requirementsRu = "Только Specialist Troops в базовом контакте с ящиком Hyperthermal Tech.",
+                    effectsEn = "Normal WIP Roll (repeatable): pick up a Hyperthermal Tech token.",
+                    effectsRu = "Normal WIP Roll (повторяемый): забрать жетон Hyperthermal Tech.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
+                ),
+                MissionSkillInfo(
+                    name = "PICK UP HYPERTHERMAL TECH",
+                    requirementsEn = "Any Trooper in Silhouette contact with an unclaimed Hyperthermal Tech or allied carrier.",
+                    requirementsRu = "Любой боец в контакте с бесхозным Hyperthermal Tech или союзником-носителем.",
+                    effectsEn = "Short Skill (no Roll): pick up token; suffer Stun hit (BTS, PS 9, ignores Immunity BTS/Enhanced). Baggage carries up to 2.",
+                    effectsRu = "Short Skill (без броска): подобрать жетон; получает Stun (BTS, PS 9, игнор Immunity BTS/Enhanced). Baggage несёт до 2.",
+                    requiredRole = MissionUnitRole.BAGGAGE
                 )
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.BAGGAGE),
             mapSpec = MissionMapSpec(
                 layout = DeploymentLayoutType.EDGES,
                 dzDepthInches = 12,
                 exclusionZone = true,
                 markers = listOf(
-                    MapMarker(MapMarkerType.TECH_COFFIN, 16f, 24f),
-                    MapMarker(MapMarkerType.TECH_COFFIN, 32f, 24f),
-                    MapMarker(MapMarkerType.ANTENNA, 12f, 12f),
-                    MapMarker(MapMarkerType.ANTENNA, 36f, 12f),
-                    MapMarker(MapMarkerType.ANTENNA, 12f, 36f),
-                    MapMarker(MapMarkerType.ANTENNA, 36f, 36f)
+                    MapMarker(MapMarkerType.TECH_COFFIN, -4f, 24f, MarkerXAnchor.FROM_CENTER, MarkerYAnchor.CENTERLINE),
+                    MapMarker(MapMarkerType.TECH_COFFIN, 4f, 24f, MarkerXAnchor.FROM_CENTER, MarkerYAnchor.CENTERLINE),
+                    MapMarker(MapMarkerType.ZONE, 4f, 12f, MarkerXAnchor.FROM_LEFT, MarkerYAnchor.TOP_DZ_EDGE),
+                    MapMarker(MapMarkerType.ZONE, 4f, 12f, MarkerXAnchor.FROM_RIGHT, MarkerYAnchor.TOP_DZ_EDGE),
+                    MapMarker(MapMarkerType.ZONE, 4f, 36f, MarkerXAnchor.FROM_LEFT, MarkerYAnchor.BOTTOM_DZ_EDGE),
+                    MapMarker(MapMarkerType.ZONE, 4f, 36f, MarkerXAnchor.FROM_RIGHT, MarkerYAnchor.BOTTOM_DZ_EDGE),
+                    MapMarker(MapMarkerType.ANTENNA, 4f, 12f, MarkerXAnchor.FROM_LEFT, MarkerYAnchor.TOP_DZ_EDGE),
+                    MapMarker(MapMarkerType.ANTENNA, 4f, 12f, MarkerXAnchor.FROM_RIGHT, MarkerYAnchor.TOP_DZ_EDGE),
+                    MapMarker(MapMarkerType.ANTENNA, 4f, 36f, MarkerXAnchor.FROM_LEFT, MarkerYAnchor.BOTTOM_DZ_EDGE),
+                    MapMarker(MapMarkerType.ANTENNA, 4f, 36f, MarkerXAnchor.FROM_RIGHT, MarkerYAnchor.BOTTOM_DZ_EDGE)
                 )
             )
         ),
@@ -1013,14 +1129,16 @@ object MissionCatalog {
                     requirementsEn = "Doctor, Paramedic, or Specialist Operative in Silhouette contact with Infected (or allied CivEvacing one).",
                     requirementsRu = "Doctor, Paramedic или Specialist Operative в контакте с заражённым (или союзником с ним).",
                     effectsEn = "Normal WIP Roll (Short Skill): Stabilize the Infected (cannot be re-stabilized by opponent).",
-                    effectsRu = "Normal WIP Roll (Short Skill): стабилизировать заражённого (противник не сможет перехватить)."
+                    effectsRu = "Normal WIP Roll (Short Skill): стабилизировать заражённого (противник не сможет перехватить).",
+                    requiredRole = MissionUnitRole.OUTBREAK_SPECIALIST
                 ),
                 MissionSkillInfo(
                     name = "Scan Infected",
                     requirementsEn = "Doctor, Paramedic, or Specialist Operative with Infected in LoF and ZoC.",
                     requirementsRu = "Doctor, Paramedic или Specialist Operative с заражённым в LoF и ZoC.",
                     effectsEn = "Normal WIP Roll (Short Skill): Scan the Infected (once per Infected per player).",
-                    effectsRu = "Normal WIP Roll (Short Skill): просканировать заражённого (1 раз за каждого)."
+                    effectsRu = "Normal WIP Roll (Short Skill): просканировать заражённого (1 раз за каждого).",
+                    requiredRole = MissionUnitRole.OUTBREAK_SPECIALIST
                 )
             ),
             roles = listOf(MissionUnitRole.DOCTOR_PARAMEDIC, MissionUnitRole.OUTBREAK_SPECIALIST),
@@ -1058,12 +1176,30 @@ object MissionCatalog {
                 "Карта Classified (1 на игрока) — 1 OP."
             ),
             specialRulesEn = listOf(
-                "3 Tech-Coffins hold Supply Boxes; Troopers open them and carry Boxes (Models only)."
+                "3 Tech-Coffins hold Supply Boxes; Troopers open them and carry Boxes (Models only; Baggage carries up to 2)."
             ),
             specialRulesRu = listOf(
-                "В 3 Tech-Coffins находятся Supply Boxes; бойцы вскрывают их и переносят ящики (только модели, не маркеры)."
+                "В 3 Tech-Coffins находятся Supply Boxes; бойцы вскрывают их и переносят ящики (только модели; Baggage несёт до 2)."
             ),
-            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
+            uniqueSkills = listOf(
+                MissionSkillInfo(
+                    name = "OPEN TECH-COFFIN",
+                    requirementsEn = "Any Trooper in Silhouette contact with a Tech-Coffin (Specialists roll WIP; non-Specialists roll WIP-3).",
+                    requirementsRu = "Любой боец в контакте с Tech-Coffin (специалисты кидают WIP; остальные WIP-3).",
+                    effectsEn = "Normal WIP Roll (repeatable): extract and carry the Supply Box.",
+                    effectsRu = "Normal WIP Roll (повторяемый): достать и забрать Supply Box.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
+                ),
+                MissionSkillInfo(
+                    name = "PICK UP SUPPLY BOX",
+                    requirementsEn = "Any Trooper in Silhouette contact with an unclaimed Supply Box or allied carrier.",
+                    requirementsRu = "Любой боец в контакте с бесхозным Supply Box или союзником-носителем.",
+                    effectsEn = "Short Skill (no Roll): pick up the Supply Box (Baggage models carry up to 2).",
+                    effectsRu = "Short Skill (без броска): подобрать Supply Box (модели с Baggage несут до 2).",
+                    requiredRole = MissionUnitRole.BAGGAGE
+                )
+            ),
+            roles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.BAGGAGE),
             mapSpec = MissionMapSpec(
                 layout = DeploymentLayoutType.CORNER_RADIUS,
                 dzDepthInches = 24,
@@ -1101,20 +1237,39 @@ object MissionCatalog {
                 "Карты Classified (2 на игрока) — по 1 OP."
             ),
             specialRulesEn = listOf(
-                "Hyperthermal Techs must be Analyzed before they can be Neutralized for points.",
-                "Specialists interact with Techs and flip Consoles to your Player Token."
+                "3 Consoles along the diagonal centerline (center and 16\"/12\"/8\" along diagonal). Hyperthermal Techs must be Analyzed before they can be Neutralized.",
+                "Operational Learning: consecutive failed Scenario WIP rolls by the same Specialist on the same target grant +3 (2nd), +3 & +1SD (3rd+)."
             ),
             specialRulesRu = listOf(
-                "Hyperthermal Tech нужно сначала проанализировать (Analyze), прежде чем нейтрализовать за очки.",
-                "Специалисты взаимодействуют с жетонами и перехватывают консоли."
+                "3 консоли вдоль диагонали (центр и по 16\"/12\"/8\" вдоль диагонали). Hyperthermal Tech нужно сначала проанализировать (Analyze), затем нейтрализовать.",
+                "Operational Learning: повторные проваленные сценарные WIP-броски тем же специалистом по той же цели дают +3 (2-й приказ), +3 и +1SD (3-й+)."
+            ),
+            uniqueSkills = listOf(
+                MissionSkillInfo(
+                    name = "ANALYZE HYPERTHERMAL TECH",
+                    requirementsEn = "Only Specialist Troops in Silhouette contact with a Console without their own Player Token.",
+                    requirementsRu = "Только Specialist Troops в контакте с консолью без своего жетона.",
+                    effectsEn = "Normal WIP Roll (repeatable): mark Console with your Token (removing enemy Token) and Analyze a Hyperthermal Tech.",
+                    effectsRu = "Normal WIP Roll (повторяемый): отметить консоль своим жетоном (сняв вражеский) и проанализировать Hyperthermal Tech.",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
+                ),
+                MissionSkillInfo(
+                    name = "NEUTRALIZE HYPERTHERMAL TECH",
+                    requirementsEn = "Any Trooper in Silhouette contact with an Analyzed Hyperthermal Tech marked with their own Player Token.",
+                    requirementsRu = "Любой боец в контакте с проанализированным Hyperthermal Tech со своим жетоном.",
+                    effectsEn = "Short Skill (no Roll): Neutralize and remove the Hyperthermal Tech Token from the table.",
+                    effectsRu = "Short Skill (без броска): нейтрализовать и убрать жетон Hyperthermal Tech со стола."
+                )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS),
             mapSpec = MissionMapSpec(
                 layout = DeploymentLayoutType.CORNER_RADIUS,
                 dzDepthInches = 24,
+                diagonalCenterline = true,
                 markers = listOf(
-                    MapMarker(MapMarkerType.CONSOLE, 16f, 32f),
-                    MapMarker(MapMarkerType.CONSOLE, 32f, 16f)
+                    MapMarker(MapMarkerType.CONSOLE, 13f, 35f),
+                    MapMarker(MapMarkerType.CONSOLE, 24f, 24f),
+                    MapMarker(MapMarkerType.CONSOLE, 35f, 13f)
                 )
             )
         ),
@@ -1277,7 +1432,8 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop (Hackers preferred) in Silhouette contact with Quadrant Console.",
                     requirementsRu = "Специалист (предпочтительно Hacker) в контакте с консолью квадранта.",
                     effectsEn = "WIP / Hacking Roll: Console is Hacked (1 OP at game end, max 3 OP).",
-                    effectsRu = "Бросок WIP / Hacking: консоль взломана (1 OP в конце игры, макс. 3 OP)."
+                    effectsRu = "Бросок WIP / Hacking: консоль взломана (1 OP в конце игры, макс. 3 OP).",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(
@@ -1338,7 +1494,8 @@ object MissionCatalog {
                     requirementsEn = "Specialist Troop in Silhouette contact with Communication Antenna.",
                     requirementsRu = "Специалист в контакте с антенной.",
                     effectsEn = "Normal WIP Roll (Short Skill): activate Antenna (opponent can reactivate to flip).",
-                    effectsRu = "Normal WIP Roll (Short Skill): активировать антенну (враг может перехватить)."
+                    effectsRu = "Normal WIP Roll (Short Skill): активировать антенну (враг может перехватить).",
+                    requiredRole = MissionUnitRole.SPECIALIST_TROOPS
                 )
             ),
             roles = listOf(MissionUnitRole.SPECIALIST_TROOPS, MissionUnitRole.LIEUTENANT),
@@ -1435,6 +1592,23 @@ fun matchingUnitsForMissionRole(
                 skillNamesWithExtras().forEach { (name, _) ->
                     if (name.equals("Hacker", ignoreCase = true) && name !in reasons) {
                         reasons.add(name)
+                    }
+                }
+            }
+            MissionUnitRole.ENGINEER_HACKER_DEACTIVATOR -> {
+                skillNamesWithExtras().forEach { (name, _) ->
+                    if ((name.equals("Engineer", ignoreCase = true) || name.equals("Hacker", ignoreCase = true)) &&
+                        name !in reasons
+                    ) {
+                        reasons.add(name)
+                    }
+                }
+                if (entry != null) {
+                    entry.equipIds.forEach { id ->
+                        val name = catalog.equips[id]?.name ?: return@forEach
+                        if (name.equals("Deactivator", ignoreCase = true) && name !in reasons) {
+                            reasons.add(name)
+                        }
                     }
                 }
             }

@@ -37,7 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.nyxsed.orders.model.DeploymentLayoutType
+import ru.nyxsed.orders.model.MapMarker
 import ru.nyxsed.orders.model.MapMarkerType
+import ru.nyxsed.orders.model.MarkerXAnchor
+import ru.nyxsed.orders.model.MarkerYAnchor
 import ru.nyxsed.orders.model.MissionMapSpec
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -54,22 +57,35 @@ enum class TablePointsTier(
     val sizeCaption: String
         get() = "${widthInches.toInt()}\" × ${heightInches.toInt()}\""
 
-    fun scaledDzDepth(baseDepth300: Int, layout: DeploymentLayoutType): Float = when (layout) {
+    fun scaledDzDepth(spec: MissionMapSpec): Float = when (spec.layout) {
         DeploymentLayoutType.CORNER_RADIUS -> when (this) {
             P150 -> 12f
             P200_250 -> 20f
-            P300_PLUS -> baseDepth300.toFloat()
+            P300_PLUS -> spec.dzDepthInches.toFloat()
         }
         DeploymentLayoutType.EDGES, DeploymentLayoutType.CROSSING_LINES -> when (this) {
-            P150 -> if (baseDepth300 >= 16) 10f else 8f
-            P200_250 -> baseDepth300.toFloat()
-            P300_PLUS -> baseDepth300.toFloat()
+            P150 -> (spec.dzDepth150Inches ?: if (spec.dzDepthInches >= 16) 10 else 8).toFloat()
+            P200_250 -> spec.dzDepthInches.toFloat()
+            P300_PLUS -> spec.dzDepthInches.toFloat()
         }
     }
 
-    fun scaleX(x300: Float): Float = x300 * (widthInches / 48f)
+    fun scaledExclusionHalfWidth(spec: MissionMapSpec): Float =
+        if (this == P150) spec.exclusionZone150Inches else 4f
 
-    fun scaleY(y300: Float): Float = y300 * (heightInches / 48f)
+    fun resolveMarkerX(marker: MapMarker): Float = when (marker.xAnchor) {
+        MarkerXAnchor.PROPORTIONAL -> marker.x * (widthInches / 48f)
+        MarkerXAnchor.FROM_LEFT -> marker.x
+        MarkerXAnchor.FROM_RIGHT -> widthInches - marker.x
+        MarkerXAnchor.FROM_CENTER -> (widthInches / 2f) + marker.x
+    }
+
+    fun resolveMarkerY(marker: MapMarker, dzDepth: Float): Float = when (marker.yAnchor) {
+        MarkerYAnchor.PROPORTIONAL -> marker.y * (heightInches / 48f)
+        MarkerYAnchor.TOP_DZ_EDGE -> dzDepth
+        MarkerYAnchor.BOTTOM_DZ_EDGE -> heightInches - dzDepth
+        MarkerYAnchor.CENTERLINE -> heightInches / 2f
+    }
 
     companion object {
         fun defaultForPoints(maxPoints: Int?): TablePointsTier = when {
@@ -214,7 +230,8 @@ fun MissionDeploymentMap(
                 fun yPx(inch: Float): Float = tableTop + inch * pxPerInch
 
                 val dashed = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                val dzDepth = tier.scaledDzDepth(spec.dzDepthInches, spec.layout)
+                val dzDepth = tier.scaledDzDepth(spec)
+                val ezHalf = tier.scaledExclusionHalfWidth(spec)
                 val halfH = tier.heightInches / 2f
                 val halfW = tier.widthInches / 2f
 
@@ -318,10 +335,10 @@ fun MissionDeploymentMap(
                         drawLine(SectorStroke, Offset(tableLeft, yPx(halfH)), Offset(tableRight, yPx(halfH)), strokeWidth = 2f, pathEffect = dashed)
                     }
 
-                    // 4" Exclusion Zone band with diagonal hatch lines
+                    // Exclusion Zone band with diagonal hatch lines
                     if (spec.exclusionZone) {
-                        val ezTop = yPx(halfH - 4f)
-                        val ezBot = yPx(halfH + 4f)
+                        val ezTop = yPx(halfH - ezHalf)
+                        val ezBot = yPx(halfH + ezHalf)
                         val ezH = ezBot - ezTop
                         drawRect(ExclusionFill, Offset(tableLeft, ezTop), Size(tableW, ezH))
                         clipRect(tableLeft, ezTop, tableRight, ezBot) {
@@ -368,8 +385,8 @@ fun MissionDeploymentMap(
                     val pointMarkers = spec.markers.filter { it.type != MapMarkerType.ZONE }
 
                     zoneMarkers.forEach { m ->
-                        val cx = xPx(tier.scaleX(m.x))
-                        val cy = yPx(tier.scaleY(m.y))
+                        val cx = xPx(tier.resolveMarkerX(m))
+                        val cy = yPx(tier.resolveMarkerY(m, dzDepth))
                         val radius = 3.5f * pxPerInch
                         drawCircle(color = SectorFill, radius = radius, center = Offset(cx, cy))
                         drawCircle(color = SectorStroke, radius = radius, center = Offset(cx, cy), style = Stroke(width = 1.6f))
@@ -384,8 +401,8 @@ fun MissionDeploymentMap(
                     }
 
                     pointMarkers.forEach { m ->
-                        val cx = xPx(tier.scaleX(m.x))
-                        val cy = yPx(tier.scaleY(m.y))
+                        val cx = xPx(tier.resolveMarkerX(m))
+                        val cy = yPx(tier.resolveMarkerY(m, dzDepth))
                         val r = 7.5f * density
                         drawCircle(color = markerColor(m.type), radius = r, center = Offset(cx, cy))
                         drawCircle(color = Color.White, radius = r, center = Offset(cx, cy), style = Stroke(width = 1.4f))
@@ -462,9 +479,9 @@ fun MissionDeploymentMap(
                 }
 
                 // Left callouts:
-                // 1) Exclusion Zone 4" (above centerline)
+                // 1) Exclusion Zone (above centerline)
                 if (spec.exclusionZone) {
-                    drawVerticalCallout(yPx(halfH - 4f), yPx(halfH), "4\"")
+                    drawVerticalCallout(yPx(halfH - ezHalf), yPx(halfH), formatInches(ezHalf))
                 } else if (spec.showSectors) {
                     val playH = tier.heightInches - dzDepth * 2f
                     val bandH = playH / 3f
@@ -482,12 +499,17 @@ fun MissionDeploymentMap(
                 }
 
                 // Bottom callouts:
-                // 1) Left half-width to centerline (e.g. 12" / 16" / 24")
-                drawHorizontalCallout(tableLeft, xPx(halfW), formatInches(halfW))
+                // 1) Left distance to center (or leftmost inner center-anchored marker like Neutralization 20"/12"/8")
+                val leftInnerCenterX = spec.markers
+                    .filter { it.xAnchor == MarkerXAnchor.FROM_CENTER && it.x < 0f }
+                    .map { tier.resolveMarkerX(it) }
+                    .minOrNull()
+                val leftCalloutX = leftInnerCenterX ?: halfW
+                drawHorizontalCallout(tableLeft, xPx(leftCalloutX), formatInches(leftCalloutX))
 
-                // 2) Right-side objective offset from right edge (e.g. 6" / 8" / 12" for Double Bind, B-Pong, etc.)
+                // 2) Right-side objective offset from right edge (e.g. 4" for Data-Harvest/Neutralization, 6"/8"/12" for Double Bind/B-Pong)
                 val sideX = spec.markers
-                    .map { tier.scaleX(it.x) }
+                    .map { tier.resolveMarkerX(it) }
                     .filter { it > halfW + 1f && it < tier.widthInches - 0.5f }
                     .maxOrNull()
                 if (sideX != null) {

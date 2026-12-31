@@ -419,29 +419,59 @@ private fun MissionDetailsContent(
         }
     }
 
-    // Scenario unique skills
+    // Scenario unique skills (with per-skill eligible roster models)
     if (mission.uniqueSkills.isNotEmpty()) {
         SectionCard(title = stringResource(R.string.mission_section_skills)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                mission.uniqueSkills.forEachIndexed { idx, skill ->
-                    if (idx > 0) HorizontalDivider()
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = skill.name,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "${stringResource(R.string.mission_skill_req)} ${skill.requirements(language)}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${stringResource(R.string.mission_skill_eff)} ${skill.effects(language)}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                mission.uniqueSkills.forEach { skill ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = skill.name.uppercase(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                InfoBadge(text = skill.skillType)
+                            }
+                            Text(
+                                text = "${stringResource(R.string.mission_skill_req)} ${skill.requirements(language)}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${stringResource(R.string.mission_skill_eff)} ${skill.effects(language)}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val role = skill.requiredRole
+                            if (role != null && roster != null) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                val skillMatches = remember(role, roster, catalog) {
+                                    matchingUnitsForMissionRole(role, roster, catalog)
+                                }
+                                MissionRoleMatchesBlock(
+                                    role = role,
+                                    matches = skillMatches,
+                                    language = language
+                                )
+                            }
+                        }
                     }
                 }
             }

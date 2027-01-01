@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -50,6 +52,7 @@ fun SavedListsScreen(
     onSelect: (SavedArmy) -> Unit,
     onDelete: (Long) -> Unit,
     onImportClick: () -> Unit,
+    onOpponentAnalysisClick: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -113,6 +116,23 @@ fun SavedListsScreen(
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center
                 )
+                TextButton(
+                    onClick = onOpponentAnalysisClick,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = SparklesIcon,
+                        contentDescription = stringResource(R.string.ai_analysis_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "AI",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 TextButton(onClick = onImportClick) {
                     Text(
                         text = stringResource(R.string.import_army),

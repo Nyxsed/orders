@@ -181,14 +181,12 @@ fun HelpDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Footer: coffee chip on the left, close on the right
+                // Footer
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CoffeeButton()
-
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.help_close))
                     }

@@ -11,8 +11,8 @@ android {
         applicationId = "ru.nyxsed.orders"
         minSdk = 28
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.2.3"
+        versionCode = 11
+        versionName = "1.3.2"
     }
 
     buildTypes {

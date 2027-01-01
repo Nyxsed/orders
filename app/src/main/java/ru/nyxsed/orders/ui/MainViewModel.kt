@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.nyxsed.orders.ai.RosterPromptFormatter
+import ru.nyxsed.orders.ai.analysisRosterKey
 import ru.nyxsed.orders.model.AppState
 import ru.nyxsed.orders.model.ArmyCatalog
 import ru.nyxsed.orders.model.ArmyCodeParser
@@ -525,6 +527,42 @@ class MainViewModel(
     }
 
     /** Заменяет приказы импортированной армией. Возвращает токен снимка для «Отменить». */
+    /** Readable roster text for the opponent analysis prompt. */
+    fun formatRosterForAnalysis(key: String): String {
+        val language = AppLocale.current(app)
+        val catalog = cachedCatalog ?: _catalog.value
+        val currentRoster = _uiState.value.roster
+        val currentKey = if (currentRoster != null) analysisRosterKey(currentRoster) else null
+        if (currentRoster != null && key == currentKey) {
+            return RosterPromptFormatter.formatRoster(currentRoster, catalog, language)
+        }
+        val savedArmy = _savedArmies.value.firstOrNull { analysisRosterKey(it.code) == key }
+        val code = savedArmy?.code?.trim()?.takeIf { it.isNotEmpty() } ?: key
+        val plan = decodeArmyCode(code)
+        if (plan != null) {
+            return RosterPromptFormatter.formatPlan(
+                plan = plan,
+                catalog = catalog,
+                language = language,
+                fireteams = savedArmy?.fireteams.orEmpty()
+            )
+        }
+        return savedArmy?.let { army -> "${army.name}\n${army.code}" } ?: code
+    }
+
+    /** Readable opponent roster text: decoded from an army code when possible, otherwise as pasted. */
+    fun formatOpponentForAnalysis(input: String): String {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return ""
+        val catalog = cachedCatalog ?: _catalog.value
+        val plan = decodeArmyCode(trimmed)
+        return if (plan != null) {
+            RosterPromptFormatter.formatPlan(plan, catalog, AppLocale.current(app))
+        } else {
+            trimmed
+        }
+    }
+
     fun importArmy(plan: ArmyImportPlan): Long? {
         if (!_isLoaded.value) return null
         val currentState = _uiState.value
@@ -822,13 +860,9 @@ class MainViewModel(
         )
     }
 
-    fun selectRandomMission(includeDirectAction: Boolean = false) {
+    fun selectRandomMission() {
         val current = _uiState.value
-        val pool = if (includeDirectAction) {
-            MissionCatalog.missions
-        } else {
-            MissionCatalog.itsScenarios
-        }
+        val pool = MissionCatalog.missions
         if (pool.isEmpty()) return
         val currentId = current.mission.selectedMissionId
         val candidates = pool.filterNot { it.id == currentId }.ifEmpty { pool }

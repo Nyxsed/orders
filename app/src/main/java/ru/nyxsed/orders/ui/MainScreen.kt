@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import ru.nyxsed.orders.R
+import ru.nyxsed.orders.ai.analysisRosterKey
+import ru.nyxsed.orders.ai.buildAnalysisRosterOptions
 import ru.nyxsed.orders.model.AppState
 import ru.nyxsed.orders.model.ArmyImportPlan
 import ru.nyxsed.orders.model.ArmyImportPlanner
@@ -40,7 +42,6 @@ import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.MissionCatalog
 import ru.nyxsed.orders.model.OrderGroup
 import ru.nyxsed.orders.ui.components.CardsScreen
-import ru.nyxsed.orders.ui.components.DataUpdateDialog
 import ru.nyxsed.orders.ui.components.GroupSection
 import ru.nyxsed.orders.ui.components.GroupSectionDefaults
 import ru.nyxsed.orders.ui.components.HelpDialog
@@ -48,6 +49,7 @@ import ru.nyxsed.orders.ui.components.ImportArmyDialog
 import ru.nyxsed.orders.ui.components.MainTabBar
 import ru.nyxsed.orders.ui.components.MissionRosterPickerScreen
 import ru.nyxsed.orders.ui.components.MissionScreen
+import ru.nyxsed.orders.ui.components.OpponentAnalysisScreen
 import ru.nyxsed.orders.ui.components.OptionsScreen
 import ru.nyxsed.orders.ui.components.ResetConfirmDialog
 import ru.nyxsed.orders.ui.components.RosterScreen
@@ -57,19 +59,26 @@ import ru.nyxsed.orders.ui.components.TopHeaderBar
 @Composable
 fun MainScreen(
     modifier: Modifier = Modifier,
-    viewModel: MainViewModel = viewModel()
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    keepScreenOn: Boolean = true,
+    onToggleKeepScreenOn: (Boolean) -> Unit = {},
+    viewModel: MainViewModel = viewModel(),
+    analysisViewModel: AnalysisViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val isLoaded by viewModel.isLoaded.collectAsState()
     val catalog by viewModel.catalog.collectAsState()
     val savedArmies by viewModel.savedArmies.collectAsState()
     val dataUpdateState by viewModel.dataUpdateState.collectAsState()
+    val adviceByCode by analysisViewModel.adviceByCode.collectAsState()
     var showHelpDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showListsScreen by remember { mutableStateOf(false) }
     var showMissionRosterPicker by remember { mutableStateOf(false) }
     var showOptionsScreen by remember { mutableStateOf(false) }
-    var showDataDialog by remember { mutableStateOf(false) }
+    var showOpponentAnalysis by remember { mutableStateOf(false) }
+    var analysisFromLists by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -106,6 +115,38 @@ fun MainScreen(
 
     // Не показываем экран, пока не загружено сохранённое состояние.
     if (!isLoaded) return
+
+    if (showOpponentAnalysis) {
+        val rosterOptions = remember(uiState.roster, savedArmies) {
+            buildAnalysisRosterOptions(uiState.roster, savedArmies)
+        }
+        val initialSelected = remember(rosterOptions, analysisFromLists) {
+            val allKeys = rosterOptions.map { it.key }.toSet()
+            if (analysisFromLists) {
+                allKeys
+            } else {
+                val currentKey = uiState.roster?.let { analysisRosterKey(it) }
+                if (currentKey != null) setOf(currentKey) else allKeys
+            }
+        }
+        BackHandler { showOpponentAnalysis = false }
+        OpponentAnalysisScreen(
+            initialMissionId = uiState.mission.selectedMissionId,
+            initialLockedChoiceId = uiState.mission.selectedMissionId?.let {
+                uiState.mission.lockedChoiceFor(it)
+            },
+            rosterOptions = rosterOptions,
+            initialSelectedRosterKeys = initialSelected,
+            rosterTextFor = { key -> viewModel.formatRosterForAnalysis(key) },
+            opponentTextFor = { input -> viewModel.formatOpponentForAnalysis(input) },
+            decodeOpponent = { input -> viewModel.decodeArmyCode(input) },
+            onSaveAdvice = { analysis, codes, meta ->
+                analysisViewModel.saveAdvice(codes, meta, analysis)
+            },
+            onBack = { showOpponentAnalysis = false }
+        )
+        return
+    }
 
     if (showMissionRosterPicker) {
         val activeMission = MissionCatalog.byId(uiState.mission.selectedMissionId)
@@ -156,6 +197,10 @@ fun MainScreen(
                 showListsScreen = false
                 showImportDialog = true
             },
+            onOpponentAnalysisClick = {
+                analysisFromLists = true
+                showOpponentAnalysis = true
+            },
             onBack = { showListsScreen = false }
         )
         return
@@ -166,17 +211,19 @@ fun MainScreen(
         OptionsScreen(
             currentLanguage = currentLanguage,
             onSelectLanguage = { language -> AppLocale.setLanguage(context, language) },
-            onDataClick = { showDataDialog = true },
+            themeMode = themeMode,
+            onSelectThemeMode = onSelectThemeMode,
+            currentLayout = uiState.layout,
+            onSelectLayout = { viewModel.setLayout(it) },
+            keepScreenOn = keepScreenOn,
+            onToggleKeepScreenOn = onToggleKeepScreenOn,
+            dataUpdateState = dataUpdateState,
+            onCheckDataUpdates = { viewModel.checkDataUpdates() },
+            onUpdateArmyData = { viewModel.updateArmyData() },
+            savedAdviceCount = adviceByCode.size,
+            onClearAllAdvice = { analysisViewModel.clearAllAdvice() },
             onBack = { showOptionsScreen = false }
         )
-        if (showDataDialog) {
-            DataUpdateDialog(
-                state = dataUpdateState,
-                onCheck = { viewModel.checkDataUpdates() },
-                onUpdate = { viewModel.updateArmyData() },
-                onDismiss = { showDataDialog = false }
-            )
-        }
         return
     }
 
@@ -194,14 +241,12 @@ fun MainScreen(
                 TopHeaderBar(
                     commandTokens = uiState.commandTokens,
                     speedballTokens = uiState.speedballTokens,
-                    currentLayout = uiState.layout,
                     isLossOfLt = uiState.isLossOfLt,
                     victoryPoints = uiState.victoryPoints,
                     onResetOrders = { viewModel.resetOrders() },
                     onFullReset = { showResetConfirmDialog = true },
                     onToggleCommandToken = { viewModel.toggleCommandToken(it) },
                     onToggleSpeedballToken = { viewModel.toggleSpeedballToken(it) },
-                    onSelectLayout = { viewModel.setLayout(it) },
                     onToggleLossOfLt = { viewModel.toggleLossOfLt() },
                     onChangeVictoryPoints = { viewModel.changeVictoryPoints(it) },
                     onOpenHelp = { showHelpDialog = true }
@@ -296,6 +341,13 @@ fun MainScreen(
                 },
                 onSavedListsClick = { showListsScreen = true },
                 onOptionsClick = { showOptionsScreen = true },
+                onOpponentAnalysisClick = {
+                    analysisFromLists = false
+                    showOpponentAnalysis = true
+                },
+                matchAdvice = uiState.roster?.let { roster ->
+                    adviceByCode[analysisRosterKey(roster)]
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -306,7 +358,7 @@ fun MainScreen(
                 roster = uiState.roster,
                 catalog = catalog,
                 onSelectMission = { viewModel.selectMission(it) },
-                onRandomMission = { includeDirect -> viewModel.selectRandomMission(includeDirect) },
+                onRandomMission = { viewModel.selectRandomMission() },
                 onLockChoice = { missionId, choiceId -> viewModel.lockMissionChoice(missionId, choiceId) },
                 onClearChoice = { missionId -> viewModel.clearMissionChoice(missionId) },
                 onOpenCardsTab = { selectedTab = 3 },
@@ -350,15 +402,6 @@ fun MainScreen(
                     applyImportPlan(plan)
                 },
                 onDismiss = { showImportDialog = false }
-            )
-        }
-
-        if (showDataDialog) {
-            DataUpdateDialog(
-                state = dataUpdateState,
-                onCheck = { viewModel.checkDataUpdates() },
-                onUpdate = { viewModel.updateArmyData() },
-                onDismiss = { showDataDialog = false }
             )
         }
 

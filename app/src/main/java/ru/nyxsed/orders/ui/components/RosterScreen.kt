@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.nyxsed.orders.R
+import ru.nyxsed.orders.ai.RosterAdvice
 import ru.nyxsed.orders.model.ArmyCatalog
 import ru.nyxsed.orders.model.ArmyRoster
 import ru.nyxsed.orders.model.FireteamChart
@@ -81,6 +81,9 @@ import ru.nyxsed.orders.model.weaponDisplayStats
 import ru.nyxsed.orders.model.weaponTraitNames
 import ru.nyxsed.orders.ui.AppLocale
 import ru.nyxsed.orders.ui.theme.OrderColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val WoundRed = Color(0xFFD32F2F)
 private val NwiPink = Color(0xFFE91E63)
@@ -117,6 +120,8 @@ fun RosterScreen(
     onMechanicSelect: (Int, RosterMechanicKind, Int?) -> Unit,
     onSavedListsClick: () -> Unit,
     onOptionsClick: () -> Unit,
+    onOpponentAnalysisClick: () -> Unit,
+    matchAdvice: RosterAdvice?,
     modifier: Modifier = Modifier
 ) {
     var selectedKeyword by remember { mutableStateOf<KeywordEntry?>(null) }
@@ -159,7 +164,6 @@ fun RosterScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -177,6 +181,23 @@ fun RosterScreen(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
+            TextButton(
+                onClick = onOpponentAnalysisClick,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+            ) {
+                Icon(
+                    imageVector = SparklesIcon,
+                    contentDescription = stringResource(R.string.ai_analysis_title),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "AI",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             RosterTopButton(stringResource(R.string.roster_saved_lists), onSavedListsClick)
             TextButton(
                 onClick = onOptionsClick,
@@ -402,6 +423,9 @@ fun RosterScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (matchAdvice != null) {
+                        MatchAdviceCard(advice = matchAdvice)
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -552,6 +576,59 @@ private fun MoveUnitConfirmDialog(
             }
         }
     )
+}
+
+@Composable
+private fun MatchAdviceCard(advice: RosterAdvice) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                shape = RoundedCornerShape(12.dp)
+            ),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = SparklesIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.ai_advice_title),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            val metaLine = buildString {
+                if (advice.meta.isNotBlank()) append(advice.meta)
+                if (advice.createdAt > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append(SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(advice.createdAt)))
+                }
+            }
+            if (metaLine.isNotBlank()) {
+                Text(
+                    text = metaLine,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            MatchAnalysisContent(analysis = advice.analysis)
+        }
+    }
 }
 
 @Composable

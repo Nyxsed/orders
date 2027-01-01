@@ -66,6 +66,7 @@ private fun shortRoleLabel(role: MissionUnitRole, language: String): String = wh
     MissionUnitRole.LIEUTENANT -> "LT"
     MissionUnitRole.KEY_OPS_ELIGIBLE -> "Key Ops"
     MissionUnitRole.BAGGAGE -> "Baggage"
+    MissionUnitRole.FORWARD_OBSERVER -> "FO"
 }
 
 @OptIn(ExperimentalLayoutApi::class)

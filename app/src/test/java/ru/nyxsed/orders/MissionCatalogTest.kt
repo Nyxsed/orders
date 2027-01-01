@@ -28,6 +28,24 @@ class MissionCatalogTest {
         assertEquals(15, MissionCatalog.itsScenarios.size)
         assertEquals(5, MissionCatalog.directActionScenarios.size)
         assertEquals(20, MissionCatalog.missions.map { it.id }.distinct().size)
+        assertTrue(MissionCatalog.missions.all { it.officialUrl.startsWith("https://experience.corvusbelli.com/en/game-content/") })
+        assertEquals(20, MissionCatalog.missions.map { it.officialUrl }.distinct().size)
+
+        val corporate = MissionCatalog.byId("corporate_appropriation")
+        assertNotNull(corporate)
+        assertEquals(2, corporate!!.classifiedCount)
+
+        val lastLaunch = MissionCatalog.byId("last_launch")
+        assertNotNull(lastLaunch)
+        assertEquals(
+            listOf("DOWNLOAD ID", "SWAP ID", "EXTRACT IDENTIFIED TROOPER"),
+            lastLaunch!!.uniqueSkills.map { it.name }
+        )
+
+        val superiority = MissionCatalog.byId("superiority")
+        assertNotNull(superiority)
+        assertTrue(superiority!!.specialRulesEn.any { it.contains("Initiative order") })
+        assertTrue(superiority.specialRulesEn.any { it.contains("Dominant Key Ops") })
 
         val doubleBind = MissionCatalog.byId("double_bind")
         assertNotNull(doubleBind)
@@ -70,7 +88,8 @@ class MissionCatalogTest {
                 26 to KeywordEntry("Chain of Command", ""),
                 49 to KeywordEntry("Engineer", ""),
                 53 to KeywordEntry("Doctor", ""),
-                1000 to KeywordEntry("Hacker", "")
+                1000 to KeywordEntry("Hacker", ""),
+                1010 to KeywordEntry("Forward Observer", "")
             ),
             equips = mapOf(
                 200 to KeywordEntry("Baggage", "")
@@ -98,7 +117,7 @@ class MissionCatalogTest {
                     typeName = "LI",
                     categoryName = "Line Troops",
                     stats = "W 1",
-                    skillIds = listOf(1000),
+                    skillIds = listOf(1000, 1010),
                     charIds = emptyList(),
                     equipIds = emptyList(),
                     weaponIds = emptyList()
@@ -202,6 +221,10 @@ class MissionCatalogTest {
         // Hackers: only Interventor
         val hackers = matchingUnitsForMissionRole(MissionUnitRole.HACKER, roster, catalog)
         assertEquals(listOf(1), hackers.map { it.unit.id })
+
+        // Forward Observer bonus (Provisioning): only Interventor
+        val forwardObservers = matchingUnitsForMissionRole(MissionUnitRole.FORWARD_OBSERVER, roster, catalog)
+        assertEquals(listOf(1), forwardObservers.map { it.unit.id })
 
         // Engineer / D-Charges / Anti-materiel CC: Clockmaker (4) and Knight (6), NOT Griffin Feuerbach (5)!
         val sabotage = matchingUnitsForMissionRole(MissionUnitRole.ENGINEER_OR_DCHARGES, roster, catalog)

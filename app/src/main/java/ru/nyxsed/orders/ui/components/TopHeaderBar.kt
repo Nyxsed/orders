@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.nyxsed.orders.R
 import ru.nyxsed.orders.model.CommandToken
-import ru.nyxsed.orders.model.GroupLayout
 import ru.nyxsed.orders.model.SpeedballToken
 import ru.nyxsed.orders.ui.rememberTapHaptics
 import ru.nyxsed.orders.ui.theme.OrderColors
@@ -67,14 +66,12 @@ import ru.nyxsed.orders.ui.theme.OrderColors
 fun TopHeaderBar(
     commandTokens: List<CommandToken>,
     speedballTokens: List<SpeedballToken>,
-    currentLayout: GroupLayout,
     isLossOfLt: Boolean,
     victoryPoints: Int,
     onResetOrders: () -> Unit,
     onFullReset: () -> Unit,
     onToggleCommandToken: (Int) -> Unit,
     onToggleSpeedballToken: (Int) -> Unit,
-    onSelectLayout: (GroupLayout) -> Unit,
     onToggleLossOfLt: () -> Unit,
     onChangeVictoryPoints: (Int) -> Unit,
     onOpenHelp: () -> Unit,
@@ -101,7 +98,7 @@ fun TopHeaderBar(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Строка 1: сброс, очки, Loss of LT, справка, раскладка
+            // Строка 1: сброс, очки, Loss of LT, справка
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -265,26 +262,6 @@ fun TopHeaderBar(
                         modifier = Modifier.semantics { contentDescription = helpDescription }
                     )
                 }
-
-                // Раскладка: одна кнопка, показывает режим, на который переключит
-                val nextLayout = if (currentLayout == GroupLayout.VERTICAL) GroupLayout.HORIZONTAL else GroupLayout.VERTICAL
-                HeaderBlock(
-                    modifier = Modifier.width(HeaderRowHeight),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                    onClick = { onSelectLayout(nextLayout) }
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            id = if (nextLayout == GroupLayout.HORIZONTAL) R.drawable.ic_layout_horizontal else R.drawable.ic_layout_vertical
-                        ),
-                        contentDescription = stringResource(
-                            if (nextLayout == GroupLayout.HORIZONTAL) R.string.layout_horizontal_description else R.string.layout_vertical_description
-                        ),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
 
             // Строка 2: командные жетоны и Speedball
@@ -403,7 +380,7 @@ private fun VpButton(
     onClick: () -> Unit
 ) {
     val tapHaptics = rememberTapHaptics()
-    val symbolColor = if (enabled) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val symbolColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val description = stringResource(
         if (text == "+") R.string.victory_points_increase else R.string.victory_points_decrease
     )

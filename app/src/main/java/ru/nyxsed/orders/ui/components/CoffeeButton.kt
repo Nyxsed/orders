@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,21 +35,25 @@ private val Latte = Color(0xFFE9D3BB)
 private val Cream = Color(0xFFF6E9DA)
 private val Espresso = Color(0xFF4B2E1F)
 
-/** Compact "thank you" chip: opens the tips page in the browser. */
+/** Full-width "thank you" button: opens the tips page in the browser. */
 @Composable
 fun CoffeeButton(modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
     Surface(
         onClick = { runCatching { uriHandler.openUri(TIPS_URL) } },
-        modifier = modifier.semantics { role = Role.Button },
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { role = Role.Button },
         shape = RoundedCornerShape(50),
         color = Latte,
         contentColor = Espresso
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
